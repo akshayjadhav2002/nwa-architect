@@ -16,6 +16,7 @@ export const projects = pgTable('projects', {
   year: integer('year').notNull(),
   description: text('description').notNull(),
   imageUrl: text('image_url').notNull(),
+  gallery: jsonb('gallery').$type<string[]>().default([]),
   status: text('status').notNull().default('In Progress'),
   isFeatured: boolean('is_featured').notNull().default(false),
   lastEdited: text('last_edited').default('Just now'),

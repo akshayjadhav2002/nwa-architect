@@ -324,13 +324,18 @@ ET`;
 
   app.post("/api/projects", async (req, res) => {
     try {
+      const gallery = Array.isArray(req.body.gallery) && req.body.gallery.length > 0
+        ? req.body.gallery.slice(0, 6)
+        : (req.body.imageUrl ? [req.body.imageUrl] : []);
+
       const newProject = await createProject({
         title: req.body.title || "Untitled Project",
         category: req.body.category || "Residential",
         location: req.body.location || "City, Country",
         year: Number(req.body.year) || new Date().getFullYear(),
         description: req.body.description || "",
-        imageUrl: req.body.imageUrl || "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80",
+        imageUrl: req.body.imageUrl || gallery[0] || "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80",
+        gallery,
         status: req.body.status || "In Progress",
         isFeatured: Boolean(req.body.isFeatured),
         editedBy: req.body.editedBy || "Admin",

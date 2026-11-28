@@ -371,6 +371,13 @@ All API endpoints return JSON and are hosted under the `/api` prefix on port 300
   - Implemented direct URL routing in `App.tsx` where typing `/admin` (or `#admin`) automatically activates the Admin portal (or triggers the Studio Sign-In modal if unauthenticated).
   - Integrated browser history synchronization (`pushState`) on login, logout, and modal close.
 
+- **Multi-Image Sliding Gallery for Project Details Modal**:
+  - Added `gallery` (`jsonb`, default: `[]`) column to `projects` in `src/db/schema.ts`, updated Drizzle queries in `src/db/projects.ts`, and updated TypeScript definitions (`src/types.ts`).
+  - Upgraded `ProjectDetailModal.tsx` from displaying a single static photograph to a full interactive sliding gallery (supporting up to 6 high-definition images per project).
+  - Implemented manual Previous (`‹`) and Next (`›`) navigation arrows with hover highlight effects, keyboard navigation (Left/Right arrows), photo counter pill (e.g. `02 / 04`), and an interactive clickable thumbnail strip.
+  - Upgraded `AdminProjects.tsx` with a multi-image gallery manager allowing studio administrators to upload multiple files simultaneously, add images via URL, set cover image, reorder slides, and delete photos with a limit of up to 6 views per project.
+  - Populated default projects with multi-image architectural photo galleries.
+
 Whenever a new feature is implemented, a data model is altered, or a UI component is modified:
 1. Update this `TECHNICAL_DOCUMENTATION.md` file reflecting the updated schema, routes, or component behavior.
 2. Ensure database schema updates are reflected in `src/db/schema.ts` and repository helpers.

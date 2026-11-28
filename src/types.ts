@@ -6,6 +6,7 @@ export interface Project {
   year: number;
   description: string;
   imageUrl: string;
+  gallery?: string[];
   status: 'In Progress' | 'Concept Phase' | 'Completed';
   isFeatured?: boolean;
   lastEdited?: string;

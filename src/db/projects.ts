@@ -6,19 +6,25 @@ import { Project } from '../types.ts';
 export async function getAllProjects(): Promise<Project[]> {
   try {
     const rows = await db.select().from(projects).orderBy(desc(projects.createdAt));
-    return rows.map((r) => ({
-      id: r.id,
-      title: r.title,
-      category: r.category as Project['category'],
-      location: r.location,
-      year: r.year,
-      description: r.description,
-      imageUrl: r.imageUrl,
-      status: r.status as Project['status'],
-      isFeatured: Boolean(r.isFeatured),
-      lastEdited: r.lastEdited || undefined,
-      editedBy: r.editedBy || undefined,
-    }));
+    return rows.map((r) => {
+      const gallery = (r.gallery && Array.isArray(r.gallery) && r.gallery.length > 0)
+        ? r.gallery.slice(0, 6)
+        : (r.imageUrl ? [r.imageUrl] : []);
+      return {
+        id: r.id,
+        title: r.title,
+        category: r.category as Project['category'],
+        location: r.location,
+        year: r.year,
+        description: r.description,
+        imageUrl: r.imageUrl,
+        gallery,
+        status: r.status as Project['status'],
+        isFeatured: Boolean(r.isFeatured),
+        lastEdited: r.lastEdited || undefined,
+        editedBy: r.editedBy || undefined,
+      };
+    });
   } catch (error) {
     console.error('Database getAllProjects failed:', error);
     throw new Error('Database query failed. Please try again later.', { cause: error });
@@ -29,6 +35,9 @@ export async function getProjectById(id: string): Promise<Project | null> {
   try {
     const [row] = await db.select().from(projects).where(eq(projects.id, id)).limit(1);
     if (!row) return null;
+    const gallery = (row.gallery && Array.isArray(row.gallery) && row.gallery.length > 0)
+      ? row.gallery.slice(0, 6)
+      : (row.imageUrl ? [row.imageUrl] : []);
     return {
       id: row.id,
       title: row.title,
@@ -37,6 +46,7 @@ export async function getProjectById(id: string): Promise<Project | null> {
       year: row.year,
       description: row.description,
       imageUrl: row.imageUrl,
+      gallery,
       status: row.status as Project['status'],
       isFeatured: Boolean(row.isFeatured),
       lastEdited: row.lastEdited || undefined,
@@ -56,6 +66,7 @@ export interface CreateProjectInput {
   year: number;
   description: string;
   imageUrl: string;
+  gallery?: string[];
   status?: Project['status'];
   isFeatured?: boolean;
   lastEdited?: string;
@@ -65,6 +76,10 @@ export interface CreateProjectInput {
 export async function createProject(projectData: CreateProjectInput): Promise<Project> {
   try {
     const id = projectData.id || `proj-${Date.now()}`;
+    const gallery = (projectData.gallery && Array.isArray(projectData.gallery) && projectData.gallery.length > 0)
+      ? projectData.gallery.slice(0, 6)
+      : (projectData.imageUrl ? [projectData.imageUrl] : []);
+
     const [inserted] = await db.insert(projects).values({
       id,
       title: projectData.title,
@@ -73,6 +88,7 @@ export async function createProject(projectData: CreateProjectInput): Promise<Pr
       year: projectData.year,
       description: projectData.description,
       imageUrl: projectData.imageUrl,
+      gallery,
       status: projectData.status || 'In Progress',
       isFeatured: Boolean(projectData.isFeatured),
       lastEdited: projectData.lastEdited || 'Just now',
@@ -87,6 +103,9 @@ export async function createProject(projectData: CreateProjectInput): Promise<Pr
       year: inserted.year,
       description: inserted.description,
       imageUrl: inserted.imageUrl,
+      gallery: (inserted.gallery && Array.isArray(inserted.gallery) && inserted.gallery.length > 0)
+        ? inserted.gallery.slice(0, 6)
+        : [inserted.imageUrl],
       status: inserted.status as Project['status'],
       isFeatured: Boolean(inserted.isFeatured),
       lastEdited: inserted.lastEdited || undefined,
@@ -111,6 +130,9 @@ export async function updateProject(id: string, updates: Partial<Project>): Prom
     if (updates.year !== undefined) updateValues.year = updates.year;
     if (updates.description !== undefined) updateValues.description = updates.description;
     if (updates.imageUrl !== undefined) updateValues.imageUrl = updates.imageUrl;
+    if (updates.gallery !== undefined) {
+      updateValues.gallery = Array.isArray(updates.gallery) ? updates.gallery.slice(0, 6) : [];
+    }
     if (updates.status !== undefined) updateValues.status = updates.status;
     if (updates.isFeatured !== undefined) updateValues.isFeatured = Boolean(updates.isFeatured);
 
@@ -129,6 +151,9 @@ export async function updateProject(id: string, updates: Partial<Project>): Prom
       year: updated.year,
       description: updated.description,
       imageUrl: updated.imageUrl,
+      gallery: (updated.gallery && Array.isArray(updated.gallery) && updated.gallery.length > 0)
+        ? updated.gallery.slice(0, 6)
+        : [updated.imageUrl],
       status: updated.status as Project['status'],
       isFeatured: Boolean(updated.isFeatured),
       lastEdited: updated.lastEdited || undefined,

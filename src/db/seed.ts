@@ -17,6 +17,7 @@ export async function seedDatabaseIfEmpty() {
           year: p.year,
           description: p.description,
           imageUrl: p.imageUrl,
+          gallery: p.gallery || [p.imageUrl],
           status: p.status,
           isFeatured: Boolean(p.isFeatured),
           lastEdited: p.lastEdited || 'Just now',

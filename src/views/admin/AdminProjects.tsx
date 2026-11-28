@@ -30,6 +30,10 @@ export const AdminProjects: React.FC<AdminProjectsProps> = ({
   const [featuredWarning, setFeaturedWarning] = useState<string>('');
   const [saveFeedback, setSaveSubmitted] = useState(false);
 
+  // Gallery States (up to 6 images per project)
+  const [gallery, setGallery] = useState<string[]>([]);
+  const [customImageUrl, setCustomImageUrl] = useState<string>('');
+
   // Upload States
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -47,6 +51,8 @@ export const AdminProjects: React.FC<AdminProjectsProps> = ({
     setYear(new Date().getFullYear());
     setDescription('');
     setImageUrl('');
+    setGallery([]);
+    setCustomImageUrl('');
     setStatus('In Progress');
     setIsFeatured(false);
     setFeaturedWarning('');
@@ -61,7 +67,12 @@ export const AdminProjects: React.FC<AdminProjectsProps> = ({
     setLocation(p.location);
     setYear(p.year);
     setDescription(p.description);
-    setImageUrl(p.imageUrl);
+    const projectGallery = (p.gallery && Array.isArray(p.gallery) && p.gallery.length > 0)
+      ? p.gallery.filter(Boolean).slice(0, 6)
+      : (p.imageUrl ? [p.imageUrl] : []);
+    setGallery(projectGallery);
+    setImageUrl(projectGallery[0] || p.imageUrl || '');
+    setCustomImageUrl('');
     setStatus(p.status);
     setIsFeatured(Boolean(p.isFeatured));
     setFeaturedWarning('');
@@ -69,78 +80,146 @@ export const AdminProjects: React.FC<AdminProjectsProps> = ({
     setUploadFileName('');
   };
 
-  const processUploadedFile = async (file: File) => {
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-      setUploadError('Please select a valid image file (PNG, JPG, JPEG, WEBP, or SVG).');
+  const addUrlToGallery = (urlToAdd: string) => {
+    const trimmed = urlToAdd.trim();
+    if (!trimmed) return;
+    if (gallery.length >= 6) {
+      setUploadError('Maximum limit of 6 photos per project reached.');
       return;
     }
+    setGallery((prev) => {
+      const updated = [...prev, trimmed];
+      if (!imageUrl || prev.length === 0) setImageUrl(trimmed);
+      return updated;
+    });
+    setCustomImageUrl('');
+    setUploadError('');
+  };
 
-    if (file.size > 20 * 1024 * 1024) {
-      setUploadError('File size exceeds the 20MB limit. Please upload a smaller image.');
+  const handleSetCover = (index: number) => {
+    if (index === 0 || index >= gallery.length) return;
+    setGallery((prev) => {
+      const selected = prev[index];
+      const rest = prev.filter((_, i) => i !== index);
+      const updated = [selected, ...rest];
+      setImageUrl(selected);
+      return updated;
+    });
+  };
+
+  const handleMoveGallery = (index: number, direction: 'left' | 'right') => {
+    setGallery((prev) => {
+      const targetIdx = direction === 'left' ? index - 1 : index + 1;
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const copy = [...prev];
+      const temp = copy[index];
+      copy[index] = copy[targetIdx];
+      copy[targetIdx] = temp;
+      setImageUrl(copy[0]);
+      return copy;
+    });
+  };
+
+  const handleRemoveFromGallery = (index: number) => {
+    setGallery((prev) => {
+      const targetUrl = prev[index];
+      const updated = prev.filter((_, i) => i !== index);
+      if (targetUrl.startsWith('/uploads/') || targetUrl.includes('vercel-storage')) {
+        fetch('/api/storage/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: targetUrl }),
+        }).catch(() => {});
+      }
+      setImageUrl(updated[0] || '');
+      return updated;
+    });
+  };
+
+  const processUploadedFiles = async (files: FileList | File[]) => {
+    const fileList = Array.from(files);
+    if (fileList.length === 0) return;
+
+    if (gallery.length + fileList.length > 6) {
+      setUploadError(`Limit exceeded: Projects can contain up to 6 images total (currently ${gallery.length}).`);
       return;
     }
 
     setUploadError('');
     setIsUploading(true);
-    setUploadFileName(file.name);
 
-    try {
-      const reader = new FileReader();
-      reader.onload = async () => {
-        const base64Data = reader.result as string;
+    for (const file of fileList) {
+      if (!file.type.startsWith('image/')) {
+        setUploadError('Please select valid image files (PNG, JPG, JPEG, WEBP, SVG).');
+        continue;
+      }
+      if (file.size > 20 * 1024 * 1024) {
+        setUploadError(`File ${file.name} exceeds the 20MB limit.`);
+        continue;
+      }
 
-        try {
-          const res = await fetch('/api/upload', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              filename: file.name,
-              dataUrl: base64Data,
-              category: 'project',
-            }),
-          });
+      setUploadFileName(file.name);
 
-          if (!res.ok) {
-            const errData = await res.json().catch(() => ({}));
-            throw new Error(errData.error || 'Server upload failed');
+      await new Promise<void>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = async () => {
+          const base64Data = reader.result as string;
+
+          try {
+            const res = await fetch('/api/upload', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                filename: file.name,
+                dataUrl: base64Data,
+                category: 'project',
+              }),
+            });
+
+            if (!res.ok) {
+              const errData = await res.json().catch(() => ({}));
+              throw new Error(errData.error || 'Server upload failed');
+            }
+
+            const data = await res.json();
+            const finalUrl = data.url || base64Data;
+            setGallery((prev) => {
+              if (prev.length >= 6) return prev;
+              const updated = [...prev, finalUrl];
+              if (!imageUrl || prev.length === 0) setImageUrl(finalUrl);
+              return updated;
+            });
+          } catch (serverErr: any) {
+            console.warn('Backend upload returned error, applying client preview fallback:', serverErr);
+            setGallery((prev) => {
+              if (prev.length >= 6) return prev;
+              const updated = [...prev, base64Data];
+              if (!imageUrl || prev.length === 0) setImageUrl(base64Data);
+              return updated;
+            });
+          } finally {
+            resolve();
           }
+        };
 
-          const data = await res.json();
-          if (data.url) {
-            setImageUrl(data.url);
-          } else {
-            setImageUrl(base64Data);
-          }
-        } catch (serverErr: any) {
-          console.warn('Backend upload returned error, applying client preview fallback:', serverErr);
-          // Fallback to client base64 preview so user never loses work
-          setImageUrl(base64Data);
-        } finally {
-          setIsUploading(false);
-        }
-      };
+        reader.onerror = () => {
+          setUploadError(`Failed to read file ${file.name}.`);
+          resolve();
+        };
 
-      reader.onerror = () => {
-        setUploadError('Failed to read image file.');
-        setIsUploading(false);
-      };
-
-      reader.readAsDataURL(file);
-    } catch (err: any) {
-      console.error('File upload processing error:', err);
-      setUploadError(err.message || 'Error processing file.');
-      setIsUploading(false);
+        reader.readAsDataURL(file);
+      });
     }
+
+    setIsUploading(false);
+    setUploadFileName('');
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      processUploadedFile(file);
+    const files = e.target.files;
+    if (files && files.length > 0) {
+      processUploadedFiles(files);
+      e.target.value = '';
     }
   };
 
@@ -160,9 +239,9 @@ export const AdminProjects: React.FC<AdminProjectsProps> = ({
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      processUploadedFile(file);
+    const files = e.dataTransfer.files;
+    if (files && files.length > 0) {
+      processUploadedFiles(files);
     }
   };
 
@@ -186,7 +265,9 @@ export const AdminProjects: React.FC<AdminProjectsProps> = ({
     e.preventDefault();
     if (!title.trim()) return;
 
-    const defaultImg = imageUrl || 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80';
+    const fallbackImg = 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80';
+    const finalGallery = gallery.length > 0 ? gallery.slice(0, 6) : (imageUrl ? [imageUrl] : [fallbackImg]);
+    const finalCover = finalGallery[0] || fallbackImg;
 
     if (editingId) {
       const existing = projects.find((p) => p.id === editingId);
@@ -198,7 +279,8 @@ export const AdminProjects: React.FC<AdminProjectsProps> = ({
           location,
           year,
           description,
-          imageUrl: defaultImg,
+          imageUrl: finalCover,
+          gallery: finalGallery,
           status,
           isFeatured,
           lastEdited: 'Just now',
@@ -212,7 +294,8 @@ export const AdminProjects: React.FC<AdminProjectsProps> = ({
         location: location || 'Pune, India',
         year,
         description,
-        imageUrl: defaultImg,
+        imageUrl: finalCover,
+        gallery: finalGallery,
         status,
         isFeatured,
       });
@@ -436,149 +519,194 @@ export const AdminProjects: React.FC<AdminProjectsProps> = ({
                 02 / Media Assets
               </h3>
 
-              {/* Image URL Input & Dropzone */}
-              <div className="space-y-4">
-                <div className="flex flex-col">
-                  <div className="flex justify-between items-center mb-2">
-                    <label htmlFor="p-img" className="label-caps text-[#444748]">
-                      Image Asset URL or Direct Upload
-                    </label>
-                    {imageUrl && (
+              {/* Section 4: Project Image Gallery (Sliding Showcase) */}
+              <div className="pt-6 border-t border-[#747878]/15 space-y-4">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                  <div>
+                    <h3 className="font-serif text-lg font-bold text-[#000000] flex items-center gap-2">
+                      <span>Project Image Gallery</span>
+                      <span className="material-symbols-outlined text-[#a33e00] text-lg">photo_library</span>
+                    </h3>
+                    <p className="text-xs text-[#444748] mt-0.5">
+                      Upload up to 6 high-resolution architectural views that slide in the Project Details modal.
+                    </p>
+                  </div>
+                  <span className={`label-caps text-xs px-2.5 py-1 font-bold tracking-wider ${
+                    gallery.length >= 6 ? 'bg-amber-100 text-amber-800' : 'bg-[#e7e8e9] text-[#000000]'
+                  }`}>
+                    Gallery: {gallery.length} / 6 Photos
+                  </span>
+                </div>
+
+                {/* Gallery Thumbnails List & Reordering */}
+                {gallery.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 p-3 bg-[#f3f4f5] border border-[#747878]/20 rounded-xs">
+                    {gallery.map((imgUrl, idx) => {
+                      const isCover = idx === 0;
+                      return (
+                        <div
+                          key={idx}
+                          className={`relative bg-white border p-2 flex flex-col justify-between rounded-xs transition-shadow ${
+                            isCover ? 'border-[#a33e00] ring-1 ring-[#a33e00]/30 shadow-xs' : 'border-[#747878]/25'
+                          }`}
+                        >
+                          <div className="w-full h-28 overflow-hidden bg-black/5 relative rounded-xs mb-2">
+                            <img
+                              src={imgUrl}
+                              alt={`View ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                              referrerPolicy="no-referrer"
+                            />
+                            <div className="absolute top-1.5 left-1.5">
+                              {isCover ? (
+                                <span className="bg-[#a33e00] text-white text-[10px] label-caps font-bold px-1.5 py-0.5 uppercase tracking-wider shadow-xs">
+                                  ★ Primary Cover
+                                </span>
+                              ) : (
+                                <span className="bg-black/70 backdrop-blur-xs text-white text-[10px] font-mono px-1.5 py-0.5 shadow-xs">
+                                  Slide {idx + 1}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Image Action Controls */}
+                          <div className="flex items-center justify-between gap-1 pt-1 border-t border-[#747878]/15 text-xs">
+                            <div className="flex items-center gap-1">
+                              {!isCover && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSetCover(idx)}
+                                  className="text-[10px] text-[#a33e00] hover:underline label-caps font-bold uppercase cursor-pointer"
+                                  title="Make this the primary cover image"
+                                >
+                                  Make Cover
+                                </button>
+                              )}
+                              {idx > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleMoveGallery(idx, 'left')}
+                                  className="p-1 hover:bg-[#e7e8e9] text-[#444748] hover:text-[#000000] rounded-xs cursor-pointer"
+                                  title="Move Left"
+                                >
+                                  <span className="material-symbols-outlined text-sm leading-none">arrow_back</span>
+                                </button>
+                              )}
+                              {idx < gallery.length - 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleMoveGallery(idx, 'right')}
+                                  className="p-1 hover:bg-[#e7e8e9] text-[#444748] hover:text-[#000000] rounded-xs cursor-pointer"
+                                  title="Move Right"
+                                >
+                                  <span className="material-symbols-outlined text-sm leading-none">arrow_forward</span>
+                                </button>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveFromGallery(idx)}
+                              className="text-[11px] text-[#ba1a1a] hover:underline label-caps font-semibold cursor-pointer"
+                              title="Delete photo from gallery"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Upload & Add More Controls (when under 6 images) */}
+                {gallery.length < 6 ? (
+                  <div className="space-y-3">
+                    {/* Hidden Multi-File Input */}
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml,image/gif"
+                      onChange={handleFileChange}
+                      className="hidden"
+                    />
+
+                    {/* Interactive Dropzone */}
+                    <div
+                      onClick={() => fileInputRef.current?.click()}
+                      onDragOver={handleDragOver}
+                      onDragLeave={handleDragLeave}
+                      onDrop={handleDrop}
+                      className={`border-2 border-dashed rounded-xs p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
+                        isDragging
+                          ? 'border-[#000000] bg-[#e1e3e4] scale-[0.99]'
+                          : 'border-[#747878]/30 hover:border-[#000000] bg-[#f8f9fa] hover:bg-[#edeeef]'
+                      } group`}
+                    >
+                      {isUploading ? (
+                        <div className="py-4 flex flex-col items-center">
+                          <div className="w-7 h-7 border-2 border-[#000000] border-t-transparent rounded-full animate-spin mb-2" />
+                          <p className="text-sm font-semibold text-[#000000]">
+                            Processing and uploading image to project gallery...
+                          </p>
+                          <p className="text-xs text-[#444748]">
+                            {uploadFileName || 'Storing image in storage system'}
+                          </p>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="w-10 h-10 rounded-full bg-[#e1e3e4] flex items-center justify-center mb-2 group-hover:bg-[#000000] transition-colors">
+                            <span className="material-symbols-outlined text-xl text-[#444748] group-hover:text-white transition-colors">
+                              add_photo_alternate
+                            </span>
+                          </div>
+                          <p className="text-sm font-semibold text-[#000000] mb-0.5">
+                            {gallery.length === 0
+                              ? 'Click to upload images or drag & drop (Select up to 6)'
+                              : `Add more views to gallery (${6 - gallery.length} remaining)`}
+                          </p>
+                          <p className="label-caps text-[#444748] text-[11px] tracking-wider">
+                            PNG, JPG, WEBP, SVG • Multi-selection supported
+                          </p>
+                        </>
+                      )}
+                    </div>
+
+                    {/* Or Add by External URL */}
+                    <div className="flex gap-2 items-center">
+                      <input
+                        type="url"
+                        placeholder="Or paste external image URL (https://...)"
+                        value={customImageUrl}
+                        onChange={(e) => setCustomImageUrl(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            addUrlToGallery(customImageUrl);
+                          }
+                        }}
+                        className="input-underline text-xs flex-1 py-1.5"
+                      />
                       <button
                         type="button"
-                        onClick={() => {
-                          if (imageUrl.startsWith('/uploads/') || imageUrl.includes('vercel-storage')) {
-                            fetch('/api/storage/delete', {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ url: imageUrl }),
-                            }).catch(() => {});
-                          }
-                          setImageUrl('');
-                          setUploadFileName('');
-                        }}
-                        className="text-xs text-[#ba1a1a] hover:underline label-caps cursor-pointer"
+                        onClick={() => addUrlToGallery(customImageUrl)}
+                        disabled={!customImageUrl.trim()}
+                        className="px-4 py-2 bg-[#000000] text-white label-caps text-xs hover:bg-[#a33e00] transition-colors disabled:opacity-40 uppercase font-semibold cursor-pointer shrink-0"
                       >
-                        Clear Image
+                        + Add Photo
                       </button>
-                    )}
+                    </div>
                   </div>
-                  <input
-                    id="p-img"
-                    type="url"
-                    placeholder="Paste image URL (https://...) or upload directly below"
-                    value={imageUrl}
-                    onChange={(e) => setImageUrl(e.target.value)}
-                    className="input-underline text-sm text-[#000000] py-2 focus:ring-0"
-                  />
-                </div>
-
-                {/* Hidden File Input */}
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml,image/gif"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-
-                {/* Interactive Dropzone & File Chooser Box */}
-                <div
-                  onClick={() => fileInputRef.current?.click()}
-                  onDragOver={handleDragOver}
-                  onDragLeave={handleDragLeave}
-                  onDrop={handleDrop}
-                  className={`border-2 border-dashed rounded-sm p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
-                    isDragging
-                      ? 'border-[#000000] bg-[#e1e3e4] scale-[0.99]'
-                      : 'border-[#747878]/30 hover:border-[#000000] bg-[#f3f4f5] hover:bg-[#ededee]'
-                  } group`}
-                >
-                  {isUploading ? (
-                    <div className="py-6 flex flex-col items-center">
-                      <div className="w-8 h-8 border-2 border-[#000000] border-t-transparent rounded-full animate-spin mb-3"></div>
-                      <p className="text-sm font-semibold text-[#000000]">
-                        Uploading {uploadFileName || 'image'} to server storage...
-                      </p>
-                      <p className="text-xs text-[#444748] mt-1">
-                        Storing to backend file system & PostgreSQL schema
-                      </p>
-                    </div>
-                  ) : imageUrl ? (
-                    <div className="w-full space-y-4">
-                      <div className="w-full h-48 max-h-56 overflow-hidden relative rounded-sm border border-[#747878]/20 bg-black/5">
-                        <img
-                          src={imageUrl}
-                          alt="Project preview"
-                          className="w-full h-full object-cover"
-                          referrerPolicy="no-referrer"
-                        />
-                      </div>
-                      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs pt-1">
-                        <div className="flex items-center gap-1.5 text-[#444748] truncate max-w-[280px]">
-                          <span className="material-symbols-outlined text-base text-emerald-600">
-                            check_circle
-                          </span>
-                          <span className="truncate font-mono">
-                            {imageUrl.startsWith('/uploads/')
-                              ? `Server: ${imageUrl.split('/').pop()}`
-                              : imageUrl.startsWith('data:')
-                              ? 'Locally Loaded Image'
-                              : imageUrl}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              fileInputRef.current?.click();
-                            }}
-                            className="px-3 py-1.5 bg-[#000000] text-white text-[11px] label-caps font-bold uppercase hover:bg-[#a33e00] transition-colors"
-                          >
-                            Replace Image
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (imageUrl.startsWith('/uploads/') || imageUrl.includes('vercel-storage')) {
-                                fetch('/api/storage/delete', {
-                                  method: 'POST',
-                                  headers: { 'Content-Type': 'application/json' },
-                                  body: JSON.stringify({ url: imageUrl }),
-                                }).catch(() => {});
-                              }
-                              setImageUrl('');
-                              setUploadFileName('');
-                            }}
-                            className="px-3 py-1.5 bg-[#edeeef] text-[#ba1a1a] text-[11px] label-caps font-bold uppercase hover:bg-[#ba1a1a] hover:text-white transition-colors"
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="w-12 h-12 rounded-full bg-[#e1e3e4] flex items-center justify-center mb-3 group-hover:bg-[#000000] transition-colors">
-                        <span className="material-symbols-outlined text-2xl text-[#444748] group-hover:text-white transition-colors">
-                          cloud_upload
-                        </span>
-                      </div>
-                      <p className="text-base font-semibold text-[#000000] mb-1">
-                        Click to browse or drag & drop project image
-                      </p>
-                      <p className="label-caps text-[#444748] text-[11px] tracking-wider">
-                        Supports PNG, JPG, WEBP, SVG, GIF (Up to 20MB)
-                      </p>
-                      <div className="mt-3 inline-flex items-center gap-1.5 px-4 py-1.5 bg-white border border-[#747878]/20 text-[11px] label-caps font-bold text-[#000000] group-hover:border-[#000000]">
-                        <span className="material-symbols-outlined text-sm">folder_open</span>
-                        <span>Open File Dialog</span>
-                      </div>
-                    </>
-                  )}
-                </div>
+                ) : (
+                  <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-2">
+                    <span className="material-symbols-outlined text-base text-amber-700">info</span>
+                    <span>
+                      Gallery capacity full (6 of 6 images). Remove or replace an existing photo to add another.
+                    </span>
+                  </div>
+                )}
 
                 {uploadError && (
                   <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
