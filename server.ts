@@ -14,7 +14,7 @@ import { sendInquiryNotification } from "./src/lib/mailService.ts";
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   // Support up to 25MB payloads for high-resolution architectural images
   app.use(express.json({ limit: "25mb" }));

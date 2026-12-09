@@ -23,7 +23,7 @@ export const Footer: React.FC = () => {
 
         <div className="md:col-span-6 flex flex-col md:items-end justify-between gap-6">
           <nav className="flex flex-wrap gap-6">
-            <a href="#" className="label-caps text-white/70 hover:text-white transition-opacity uppercase">
+            <a href="https://www.instagram.com/nwa.2002?evlk=OHlxbHZ6eTBhNXht" className="label-caps text-white/70 hover:text-white transition-opacity uppercase">
               Instagram
             </a>
             <a href="#" className="label-caps text-white/70 hover:text-white transition-opacity uppercase">
