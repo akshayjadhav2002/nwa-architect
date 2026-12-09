@@ -1,4 +1,8 @@
 import React, { useState } from 'react';
+import { motion } from 'motion/react';
+import { BlueprintCorners } from '../components/ArchitecturalGraphics';
+import concretePavilionImg from '../assets/images/nwa_concrete_pavilion_1795890344673.jpg';
+import draftingStudioImg from '../assets/images/architect_drafting_studio_1795890343925.jpg';
 
 interface ContactViewProps {
   onSubmitInquiry: (inquiry: {
@@ -9,6 +13,8 @@ interface ContactViewProps {
     message: string;
   }) => void;
 }
+
+const EASE = [0.16, 1, 0.3, 1] as const;
 
 export const ContactView: React.FC<ContactViewProps> = ({ onSubmitInquiry }) => {
   const [name, setName] = useState('');
@@ -41,7 +47,6 @@ export const ContactView: React.FC<ContactViewProps> = ({ onSubmitInquiry }) => 
       case 'phone': {
         const trimmed = value.trim();
         if (!trimmed) return 'Mobile number is required';
-        // Check for valid phone: allows +, spaces, parentheses, dashes, and requires 7-15 digits
         const digitsOnly = trimmed.replace(/\D/g, '');
         if (digitsOnly.length < 7 || digitsOnly.length > 15) {
           return 'Please enter a valid phone number (7–15 digits)';
@@ -141,35 +146,70 @@ export const ContactView: React.FC<ContactViewProps> = ({ onSubmitInquiry }) => 
     <main className="max-w-[1440px] mx-auto w-full px-6 md:px-20 py-12 md:py-20 flex flex-col gap-16">
       {/* Header Section */}
       <section className="grid grid-cols-1 md:grid-cols-12 gap-8 items-end">
-        <div className="md:col-span-8 space-y-6">
+        <motion.div
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.65, ease: EASE }}
+          className="md:col-span-8 space-y-5"
+        >
+          <span className="font-mono text-xs text-[#a33e00] font-bold uppercase tracking-widest block">
+            COMMISSION DIALOGUE · PUNE STUDIO
+          </span>
           <h1 className="font-serif text-4xl md:text-7xl font-bold text-[#000000]">
             Contact
           </h1>
           <p className="text-base md:text-lg text-[#444748] max-w-2xl leading-relaxed">
             For project inquiries, press opportunities, or career information, please reach out to the appropriate office or department. We look forward to beginning a dialogue.
           </p>
-        </div>
+        </motion.div>
 
-        <div className="md:col-span-4 hidden md:block">
-          <div className="w-full aspect-square bg-cover bg-center filter grayscale hover:grayscale-0 transition-all duration-700 border border-[#747878]/20"
-               style={{ backgroundImage: 'url("https://lh3.googleusercontent.com/aida-public/AB6AXuC0j-ns8el8IjiA9gYurHyvKnCMwj3SGTwJKeZo415KiYgi3NW86_FnkNTb0P_4VExGuOLrQkw-gfel26j0szskbcdw8-VTJ-5xhkxaiiGy3afFcF7C1GePJi7QeGtbtIRTJ38AWibdzgIhn8c2r8ogw9WIBKdkvnXvYt8zN2u3R2JZe-ecqeXi9dLQAY2yS9cgNQuhx6xzBij4Kzs5OHUMxyJddTPjza5jwXxN6cFrGMR6Sq4V7T5XHg")' }}>
+        <motion.div
+          initial={{ opacity: 0, scale: 0.98 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.7, delay: 0.1, ease: EASE }}
+          className="md:col-span-4 hidden md:block"
+        >
+          <div className="group relative w-full aspect-square bg-[#121415] overflow-hidden border border-[#747878]/20">
+            <img
+              src={concretePavilionImg}
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).src = draftingStudioImg;
+              }}
+              alt="NWA Architects Studio Facade"
+              className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent pointer-events-none" />
+            <BlueprintCorners color="rgba(255,255,255,0.45)" size={12} />
+            <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-[10px] font-mono text-white/85 uppercase tracking-wider">
+              <span>NWA STUDIO</span>
+              <span>EST. 2002</span>
+            </div>
           </div>
-        </div>
+        </motion.div>
       </section>
 
-      <div className="w-full h-px bg-[#747878]/15"></div>
+      <div className="w-full h-px bg-[#747878]/15" />
 
       {/* Details & Form Section */}
       <section className="grid grid-cols-1 md:grid-cols-12 gap-12">
         {/* Locations & Direct Contact */}
-        <div className="md:col-span-5 space-y-12">
+        <motion.div
+          initial={{ opacity: 0, y: 18 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={{ duration: 0.65, ease: EASE }}
+          className="md:col-span-5 space-y-12"
+        >
           {/* Pune HQ */}
-          <div>
+          <div className="arch-blueprint-grid p-6 -mx-6 sm:mx-0 border border-[#747878]/15 bg-white/70 relative">
+            <BlueprintCorners color="rgba(163,62,0,0.35)" size={10} />
             <h2 className="font-serif text-2xl font-bold text-[#000000] mb-6 border-b border-[#747878]/20 pb-4">
               Studio Locations
             </h2>
             <div className="space-y-2">
-              <h3 className="label-caps text-[#a33e00] uppercase">Pune HQ</h3>
+              <h3 className="font-mono text-xs text-[#a33e00] font-bold uppercase tracking-widest">
+                Pune HQ
+              </h3>
               <a
                 href="https://maps.google.com/?q=18.515333,73.830528"
                 target="_blank"
@@ -190,11 +230,11 @@ export const ContactView: React.FC<ContactViewProps> = ({ onSubmitInquiry }) => 
                   </span>
                 </span>
               </a>
-              <div className="pt-1 flex items-center gap-1.5 text-xs text-[#747878] font-mono">
+              <div className="pt-1 flex items-center gap-1.5 text-xs text-[#747878] font-mono tabular-nums">
                 <span className="material-symbols-outlined text-sm text-[#a33e00]">location_on</span>
-                <span>18°30'55.2"N 73°49'49.9"E</span>
+                <span>18°30&apos;55.2&quot;N 73°49&apos;49.9&quot;E</span>
               </div>
-              <p className="text-base text-[#444748] pt-2 font-mono">
+              <p className="text-base text-[#444748] pt-2 font-mono tabular-nums">
                 +91 9850601673, +91 8830910827
               </p>
             </div>
@@ -207,47 +247,65 @@ export const ContactView: React.FC<ContactViewProps> = ({ onSubmitInquiry }) => 
             </h2>
 
             <div className="space-y-4">
-              <div className="flex items-center justify-between group cursor-pointer border-b border-[#747878]/15 pb-4 hover:border-[#a33e00] transition-colors">
+              <a
+                href="mailto:nwa.architects2002@gmail.com"
+                className="flex items-center justify-between group cursor-pointer border-b border-[#747878]/15 pb-4 hover:border-[#a33e00] transition-colors"
+              >
                 <div>
                   <p className="label-caps text-[#444748] mb-1 uppercase">General</p>
-                  <a href="mailto:nwa.architects2002@gmail.com" className="text-base font-semibold text-[#000000] group-hover:text-[#a33e00] transition-colors">
+                  <span className="text-base font-semibold text-[#000000] group-hover:text-[#a33e00] transition-colors">
                     nwa.architects2002@gmail.com
-                  </a>
+                  </span>
                 </div>
-                <span className="material-symbols-outlined text-[#747878] group-hover:text-[#a33e00] transition-colors">
+                <span className="material-symbols-outlined text-[#747878] group-hover:text-[#a33e00] group-hover:translate-x-1 transition-all">
                   arrow_forward
                 </span>
-              </div>
+              </a>
 
-              <div className="flex items-center justify-between group cursor-pointer border-b border-[#747878]/15 pb-4 hover:border-[#a33e00] transition-colors">
+              <a
+                href="mailto:nwa.architects2002@gmail.com"
+                className="flex items-center justify-between group cursor-pointer border-b border-[#747878]/15 pb-4 hover:border-[#a33e00] transition-colors"
+              >
                 <div>
                   <p className="label-caps text-[#444748] mb-1 uppercase">Press</p>
-                  <a href="mailto:nwa.architects2002@gmail.com" className="text-base font-semibold text-[#000000] group-hover:text-[#a33e00] transition-colors">
+                  <span className="text-base font-semibold text-[#000000] group-hover:text-[#a33e00] transition-colors">
                     nwa.architects2002@gmail.com
-                  </a>
+                  </span>
                 </div>
-                <span className="material-symbols-outlined text-[#747878] group-hover:text-[#a33e00] transition-colors">
+                <span className="material-symbols-outlined text-[#747878] group-hover:text-[#a33e00] group-hover:translate-x-1 transition-all">
                   arrow_forward
                 </span>
-              </div>
+              </a>
             </div>
           </div>
-        </div>
+        </motion.div>
 
-        <div className="hidden md:block md:col-span-1"></div>
+        <div className="hidden md:block md:col-span-1" />
 
         {/* General Inquiries Form */}
-        <div className="md:col-span-6 bg-white p-8 border border-[#747878]/15 shadow-sm">
+        <motion.div
+          initial={{ opacity: 0, y: 18 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={{ duration: 0.65, delay: 0.08, ease: EASE }}
+          className="relative md:col-span-6 bg-white p-8 border border-[#747878]/15 shadow-sm"
+        >
+          <BlueprintCorners color="rgba(163,62,0,0.35)" size={10} />
           <h2 className="font-serif text-2xl font-bold text-[#000000] mb-8 border-b border-[#747878]/20 pb-4">
             General Inquiries
           </h2>
 
           {submitted ? (
-            <div className="py-16 text-center space-y-4 animate-fade-in">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.97 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.4, ease: EASE }}
+              className="py-16 text-center space-y-4"
+            >
               <span className="material-symbols-outlined text-6xl text-[#a33e00]">check_circle</span>
               <h3 className="font-serif text-2xl font-bold text-[#000000]">Inquiry Received</h3>
               <p className="text-[#444748]">Thank you, {name}. We will review your project brief and respond shortly.</p>
-            </div>
+            </motion.div>
           ) : (
             <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-6">
               {/* Full Name */}
@@ -375,7 +433,7 @@ export const ContactView: React.FC<ContactViewProps> = ({ onSubmitInquiry }) => 
                   <label className="label-caps text-[#444748] uppercase block" htmlFor="message">
                     Project Message &amp; Brief
                   </label>
-                  <span className="text-[10px] text-[#747878]">
+                  <span className="text-[10px] text-[#747878] font-mono tabular-nums">
                     {message.trim().length} chars (min 10)
                   </span>
                 </div>
@@ -411,15 +469,21 @@ export const ContactView: React.FC<ContactViewProps> = ({ onSubmitInquiry }) => 
               </button>
             </form>
           )}
-        </div>
+        </motion.div>
       </section>
 
       {/* Embedded Location Map */}
-      <section className="w-full space-y-6 pt-4 border-t border-[#747878]/15">
+      <motion.section
+        initial={{ opacity: 0, y: 18 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.2 }}
+        transition={{ duration: 0.65, ease: EASE }}
+        className="w-full space-y-6 pt-4 border-t border-[#747878]/15"
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <span className="label-caps text-[#a33e00] font-bold uppercase tracking-widest block mb-1">
-              Location Map
+            <span className="font-mono text-xs text-[#a33e00] font-bold uppercase tracking-widest block mb-1">
+              SITE COORDINATES · LOCATION MAP
             </span>
             <h2 className="font-serif text-2xl md:text-3xl font-bold text-[#000000]">
               Find Our Pune Office
@@ -437,6 +501,7 @@ export const ContactView: React.FC<ContactViewProps> = ({ onSubmitInquiry }) => 
         </div>
 
         <div className="w-full h-80 md:h-96 border border-[#747878]/20 bg-[#f3f4f5] overflow-hidden relative shadow-sm">
+          <BlueprintCorners color="rgba(163,62,0,0.45)" size={12} className="z-10" />
           <iframe
             title="NWA Architects Pune Office Location"
             src="https://maps.google.com/maps?q=18.515333,73.830528&hl=en&z=17&output=embed"
@@ -446,7 +511,7 @@ export const ContactView: React.FC<ContactViewProps> = ({ onSubmitInquiry }) => 
             referrerPolicy="no-referrer-when-downgrade"
           />
         </div>
-      </section>
+      </motion.section>
     </main>
   );
 };

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { MotionConfig, AnimatePresence, motion } from 'motion/react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 import { Project, JobPosting, Application, StudioSettings, ContactInquiry } from './types';
@@ -6,6 +7,7 @@ import { TopNavBar } from './components/TopNavBar';
 import { SideNavBar, AdminView } from './components/SideNavBar';
 import { Footer } from './components/Footer';
 import { AdminLoginModal } from './components/AdminLoginModal';
+import { ScrollProgressBeam } from './components/ArchitecturalGraphics';
 
 // Views
 import { PortfolioView } from './views/PortfolioView';
@@ -396,7 +398,8 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8f9fa] text-[#191c1d] flex flex-col font-sans selection:bg-[#a33e00] selection:text-white antialiased">
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen bg-[#f8f9fa] text-[#191c1d] flex flex-col font-sans selection:bg-[#a33e00] selection:text-white antialiased">
       {isAdminMode ? (
         /* Admin Portal View Layout */
         <div className="flex-1 flex flex-col md:flex-row min-h-screen">
@@ -515,27 +518,38 @@ export function App() {
       ) : (
         /* Public Studio Website Layout */
         <div className="flex-1 flex flex-col">
+          <ScrollProgressBeam />
           <TopNavBar activeTab={activeTab} onNavigate={handlePublicNavigate} />
 
           <div className="flex-1">
-            {activeTab === 'portfolio' && (
-              <PortfolioView projects={projects} onNavigate={handlePublicNavigate} />
-            )}
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeTab === 'studio' ? 'about' : activeTab}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+              >
+                {activeTab === 'portfolio' && (
+                  <PortfolioView projects={projects} onNavigate={handlePublicNavigate} />
+                )}
 
-            {(activeTab === 'about' || activeTab === 'studio') && (
-              <AboutView onNavigate={handlePublicNavigate} />
-            )}
+                {(activeTab === 'about' || activeTab === 'studio') && (
+                  <AboutView onNavigate={handlePublicNavigate} />
+                )}
 
-            {activeTab === 'careers' && (
-              <CareersView
-                jobs={jobs}
-                onSubmitApplication={handleSubmitApplication}
-              />
-            )}
+                {activeTab === 'careers' && (
+                  <CareersView
+                    jobs={jobs}
+                    onSubmitApplication={handleSubmitApplication}
+                  />
+                )}
 
-            {activeTab === 'contact' && (
-              <ContactView onSubmitInquiry={handleSubmitInquiry} />
-            )}
+                {activeTab === 'contact' && (
+                  <ContactView onSubmitInquiry={handleSubmitInquiry} />
+                )}
+              </motion.div>
+            </AnimatePresence>
           </div>
 
           <Footer />
@@ -553,7 +567,8 @@ export function App() {
         }}
         onLoginSuccess={handleLoginSuccess}
       />
-    </div>
+      </div>
+    </MotionConfig>
   );
 }
 

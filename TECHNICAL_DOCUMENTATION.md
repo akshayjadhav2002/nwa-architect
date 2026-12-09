@@ -378,6 +378,9 @@ All API endpoints return JSON and are hosted under the `/api` prefix on port 300
   - Upgraded `AdminProjects.tsx` with a multi-image gallery manager allowing studio administrators to upload multiple files simultaneously, add images via URL, set cover image, reorder slides, and delete photos with a limit of up to 6 views per project.
   - Populated default projects with multi-image architectural photo galleries.
 
+- **Home Page "Our Services" Studio Section**:
+  - Replaced the legacy Studio teaser block in `PortfolioView.tsx` with the **Our Services** section (`Building Design`, `Periodic Site Supervisions`, `Statutory Compliances`, and `Estimate, Bill Checking & Tendering`), accompanied by an "About NWA Architects" link to the full practice overview.
+
 Whenever a new feature is implemented, a data model is altered, or a UI component is modified:
 1. Update this `TECHNICAL_DOCUMENTATION.md` file reflecting the updated schema, routes, or component behavior.
 2. Ensure database schema updates are reflected in `src/db/schema.ts` and repository helpers.
