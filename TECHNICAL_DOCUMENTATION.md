@@ -6,8 +6,8 @@
 
 - **Frontend**: React 18 with TypeScript, Tailwind CSS, Lucide Icons, and Google Material Symbols.
 - **Backend**: Node.js Express server with TypeScript (`server.ts`).
-- **Database**: Cloud SQL PostgreSQL (`asia-southeast1`) managed via Drizzle ORM.
-- **Authentication**: Individual email + salted `scrypt` hashed passwords stored in Cloud SQL PostgreSQL (`admin_accounts`), HMAC-SHA256 bearer session tokens held strictly in memory, and Owner/Editor role-based access control.
+- **Database**: Neon PostgreSQL connected through the integration-provided `DATABASE_URL`, managed via Drizzle ORM and `pg.Pool`.
+- **Authentication**: Individual email + salted `scrypt` hashed passwords stored in Neon PostgreSQL (`public.admin_accounts`), HMAC-SHA256 bearer session tokens held strictly in memory, and Owner/Editor role-based access control.
 - **Build System**: Vite (client-side bundling) + esbuild (server-side CommonJS bundle compilation).
 
 ---
@@ -39,8 +39,8 @@
                                │ Drizzle ORM / pg.Pool
                                ▼
 ┌─────────────────────────────────────────────────────────────┐
-│              Cloud SQL PostgreSQL Database                  │
-│                    (asia-southeast1)                        │
+│                  Neon PostgreSQL Database                  │
+│               (integration DATABASE_URL)                    │
 │  - projects            - jobs                               │
 │  - applications        - contact_inquiries                  │
 │  - studio_settings     - admin_accounts                     │
@@ -265,6 +265,11 @@ All API endpoints return JSON and are hosted under the `/api` prefix on port 300
 ---
 
 ## 7. Change Log & Maintenance Protocol
+
+### Recent Changes (2026-12-20)
+- **Neon PostgreSQL Connection Setup**:
+  - Connected the existing Drizzle `pg.Pool` to the Neon integration's `DATABASE_URL` without changing the app's existing authentication model.
+  - Configured Drizzle Kit to use the same connection string and created the seven application tables in Neon `public` (`users`, `admin_accounts`, `projects`, `jobs`, `applications`, `contact_inquiries`, and `studio_settings`).
 
 ### Recent Changes (2026-09-21)
 - **Streamlined Candidate Application Form & UI Clutter Removal**:
