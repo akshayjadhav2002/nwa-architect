@@ -8,6 +8,21 @@ export const users = pgTable('users', {
   createdAt: timestamp('created_at').defaultNow(),
 });
 
+export const adminAccounts = pgTable('admin_accounts', {
+  id: text('id').primaryKey(),
+  email: text('email').notNull().unique(),
+  name: text('name').notNull(),
+  role: text('role').notNull().default('editor'), // 'owner' | 'editor'
+  status: text('status').notNull().default('active'), // 'active' | 'disabled'
+  passwordHash: text('password_hash').notNull(),
+  passwordSalt: text('password_salt').notNull(),
+  mustChangePassword: boolean('must_change_password').notNull().default(false),
+  tokenVersion: integer('token_version').notNull().default(1),
+  lastLoginAt: timestamp('last_login_at'),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
 export const projects = pgTable('projects', {
   id: text('id').primaryKey(),
   title: text('title').notNull(),

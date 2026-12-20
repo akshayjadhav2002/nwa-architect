@@ -87,3 +87,26 @@ export interface StudioSettings {
     twoFactorEnabled: boolean;
   };
 }
+
+export type AdminRole = 'owner' | 'editor';
+
+export interface AdminAccount {
+  id: string;
+  email: string;
+  name: string;
+  role: AdminRole;
+  status: 'active' | 'disabled';
+  mustChangePassword: boolean;
+  lastLoginAt?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  inEnvAllowlist?: boolean;
+}
+
+export interface AuthenticatedAdmin {
+  id: string;
+  name: string;
+  email: string;
+  role: AdminRole;
+  mustChangePassword?: boolean;
+}

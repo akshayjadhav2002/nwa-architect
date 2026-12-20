@@ -1,8 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { MotionConfig, AnimatePresence, motion } from 'motion/react';
-import { onAuthStateChanged } from 'firebase/auth';
-import { auth } from './lib/firebase';
-import { Project, JobPosting, Application, StudioSettings, ContactInquiry } from './types';
+import { Project, JobPosting, Application, StudioSettings, ContactInquiry, AuthenticatedAdmin } from './types';
 import { TopNavBar } from './components/TopNavBar';
 import { SideNavBar, AdminView } from './components/SideNavBar';
 import { Footer } from './components/Footer';
@@ -25,64 +23,137 @@ import { AdminSettings } from './views/admin/AdminSettings';
 
 type PublicTab = 'portfolio' | 'about' | 'studio' | 'careers' | 'contact';
 
+const DEFAULT_SETTINGS: StudioSettings = {
+  profile: {
+    name: "NWA Architects",
+    registrationNumber: "AIA-49281-NY",
+    hqAddress: "Nilesh Waman & Associates Flat no. 3, 76-Shrushti Prabhat, Kashinath Shastri Abhyankar path, lane no.-15, near symbiosis School, Prabhat road, pune-411004",
+    contactEmail: "nwa.architects2002@gmail.com",
+    phoneNumber: "+91 9850601673",
+  },
+  team: [],
+  security: {
+    twoFactorEnabled: false,
+  },
+};
+
 export function App() {
   const [activeTab, setActiveTab] = useState<PublicTab>('portfolio');
   const [isAdminMode, setIsAdminMode] = useState<boolean>(false);
   const [adminView, setAdminView] = useState<AdminView>('dashboard');
 
-  // Authentication State
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    return sessionStorage.getItem('nwa_admin_auth') === 'true';
-  });
-  const [currentUser, setCurrentUser] = useState<{ name?: string; email?: string } | null>(() => {
-    const savedName = sessionStorage.getItem('nwa_admin_user_name');
-    const savedEmail = sessionStorage.getItem('nwa_admin_user_email');
-    if (savedName || savedEmail) {
-      return { name: savedName || undefined, email: savedEmail || undefined };
-    }
-    return null;
-  });
+  // Authentication State — strictly in React memory (never persisted to browser storage)
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthenticatedAdmin | null>(null);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(false);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+
+  const isAuthenticated = Boolean(authToken && currentUser);
+  const isOwner = currentUser?.role === 'owner';
 
   // Application Data State
   const [projects, setProjects] = useState<Project[]>([]);
   const [jobs, setJobs] = useState<JobPosting[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
   const [inquiries, setInquiries] = useState<ContactInquiry[]>([]);
-  const [settings, setSettings] = useState<StudioSettings>({
-    profile: {
-      name: "NWA Architects",
-      registrationNumber: "AIA-49281-NY",
-      hqAddress: "Nilesh Waman & Associates Flat no. 3, 76-Shrushti Prabhat, Kashinath Shastri Abhyankar path, lane no.-15, near symbiosis School, Prabhat road, pune-411004",
-      contactEmail: "nwa.architects2002@gmail.com",
-      phoneNumber: "+91 9850601673",
-    },
-    team: [],
-    security: {
-      twoFactorEnabled: false,
-    },
-  });
+  const [settings, setSettings] = useState<StudioSettings>(DEFAULT_SETTINGS);
 
   // Selected Job Filter for Applications view
   const [selectedJobFilter, setSelectedJobFilter] = useState<string | null>(null);
 
-  // Listen to Firebase auth state changes
+  // Clear any legacy sessionStorage auth keys on mount
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (user) {
-        const userInfo = {
-          name: user.displayName || user.email?.split('@')[0] || 'Studio Admin',
-          email: user.email || '',
-        };
-        setCurrentUser(userInfo);
-        if (userInfo.name) sessionStorage.setItem('nwa_admin_user_name', userInfo.name);
-        if (userInfo.email) sessionStorage.setItem('nwa_admin_user_email', userInfo.email);
-        setIsAuthenticated(true);
-        sessionStorage.setItem('nwa_admin_auth', 'true');
-      }
-    });
-    return () => unsubscribe();
+    try {
+      sessionStorage.removeItem('nwa_admin_auth');
+      sessionStorage.removeItem('nwa_admin_user_name');
+      sessionStorage.removeItem('nwa_admin_user_email');
+    } catch {
+      // Ignore storage access errors
+    }
   }, []);
+
+  const clearSessionState = useCallback((notice?: string) => {
+    setAuthToken(null);
+    setCurrentUser(null);
+    setApplications([]);
+    setInquiries([]);
+    setIsAdminMode(false);
+    setAdminView('dashboard');
+    setSelectedJobFilter(null);
+    if (notice) {
+      setSessionNotice(notice);
+      setIsLoginModalOpen(true);
+    } else {
+      setSessionNotice(null);
+    }
+  }, []);
+
+  const handleAuthExpired = useCallback(() => {
+    clearSessionState('Your session has expired. Please sign in again.');
+  }, [clearSessionState]);
+
+  const authFetch = useCallback(
+    async (url: string, options: RequestInit = {}, overrideToken?: string): Promise<Response> => {
+      const token = overrideToken ?? authToken;
+      const headers = new Headers(options.headers || {});
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+      if (options.body && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      const res = await fetch(url, { ...options, headers });
+      if (res.status === 401) {
+        handleAuthExpired();
+      }
+      return res;
+    },
+    [authToken, handleAuthExpired]
+  );
+
+  const loadPublicData = useCallback(() => {
+    fetch('/api/projects')
+      .then((res) => (res.ok ? res.json() : Promise.reject()))
+      .then((data) => setProjects(Array.isArray(data) ? data : []))
+      .catch(() => {});
+
+    fetch('/api/jobs')
+      .then((res) => (res.ok ? res.json() : Promise.reject()))
+      .then((data) => setJobs(Array.isArray(data) ? data : []))
+      .catch(() => {});
+  }, []);
+
+  const loadAdminData = useCallback(
+    (token: string, role: AuthenticatedAdmin['role']) => {
+      authFetch('/api/jobs', {}, token)
+        .then((res) => (res.ok ? res.json() : Promise.reject()))
+        .then((data) => setJobs(Array.isArray(data) ? data : []))
+        .catch(() => {});
+
+      if (role === 'owner') {
+        authFetch('/api/applications', {}, token)
+          .then((res) => (res.ok ? res.json() : Promise.reject()))
+          .then((data) => setApplications(Array.isArray(data) ? data : []))
+          .catch(() => {});
+
+        authFetch('/api/inquiries', {}, token)
+          .then((res) => (res.ok ? res.json() : Promise.reject()))
+          .then((data) => setInquiries(Array.isArray(data) ? data : []))
+          .catch(() => {});
+
+        authFetch('/api/settings', {}, token)
+          .then((res) => (res.ok ? res.json() : Promise.reject()))
+          .then((data) => {
+            if (data && data.profile) setSettings(data);
+          })
+          .catch(() => {});
+      } else {
+        setApplications([]);
+        setInquiries([]);
+      }
+    },
+    [authFetch]
+  );
 
   // Sync /admin URL path and hash changes with Admin Mode / Login Modal
   useEffect(() => {
@@ -92,8 +163,7 @@ export function App() {
       const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/') || hash === '#admin';
 
       if (isAdminRoute) {
-        const isAuth = sessionStorage.getItem('nwa_admin_auth') === 'true';
-        if (isAuth) {
+        if (isAuthenticated) {
           setIsAdminMode(true);
           setIsLoginModalOpen(false);
         } else {
@@ -110,35 +180,19 @@ export function App() {
       window.removeEventListener('popstate', handleUrlChange);
       window.removeEventListener('hashchange', handleUrlChange);
     };
-  }, []);
+  }, [isAuthenticated]);
 
-  // Fetch initial data from server REST API if available
+  // Guard restricted admin views for Editors
   useEffect(() => {
-    fetch('/api/projects')
-      .then((res) => (res.ok ? res.json() : Promise.reject()))
-      .then((data) => setProjects(data))
-      .catch(() => {});
+    if (currentUser?.role === 'editor' && (adminView === 'applications' || adminView === 'inquiries')) {
+      setAdminView('dashboard');
+    }
+  }, [currentUser, adminView]);
 
-    fetch('/api/jobs')
-      .then((res) => (res.ok ? res.json() : Promise.reject()))
-      .then((data) => setJobs(data))
-      .catch(() => {});
-
-    fetch('/api/applications')
-      .then((res) => (res.ok ? res.json() : Promise.reject()))
-      .then((data) => setApplications(data))
-      .catch(() => {});
-
-    fetch('/api/settings')
-      .then((res) => (res.ok ? res.json() : Promise.reject()))
-      .then((data) => setSettings(data))
-      .catch(() => {});
-
-    fetch('/api/inquiries')
-      .then((res) => (res.ok ? res.json() : Promise.reject()))
-      .then((data) => setInquiries(data))
-      .catch(() => {});
-  }, []);
+  // Fetch public catalog on mount
+  useEffect(() => {
+    loadPublicData();
+  }, [loadPublicData]);
 
   // Handlers
   const handlePublicNavigate = (tab: PublicTab | 'admin') => {
@@ -148,6 +202,7 @@ export function App() {
         setAdminView('dashboard');
         window.history.pushState(null, '', '/admin');
       } else {
+        setSessionNotice(null);
         setIsLoginModalOpen(true);
         window.history.pushState(null, '', '/admin');
       }
@@ -160,101 +215,108 @@ export function App() {
     }
   };
 
-  const handleLoginSuccess = (user?: { name?: string; email: string }) => {
-    setIsAuthenticated(true);
-    sessionStorage.setItem('nwa_admin_auth', 'true');
-    if (user) {
-      setCurrentUser(user);
-      if (user.name) sessionStorage.setItem('nwa_admin_user_name', user.name);
-      if (user.email) sessionStorage.setItem('nwa_admin_user_email', user.email);
+  const handleAdminNavigate = (view: AdminView) => {
+    if (!isOwner && (view === 'applications' || view === 'inquiries')) {
+      setAdminView('dashboard');
+      return;
     }
-    setIsLoginModalOpen(false);
-    setIsAdminMode(true);
-    setAdminView('dashboard');
-    window.history.pushState(null, '', '/admin');
+    setAdminView(view);
   };
 
-  const handleLogout = () => {
-    setIsAuthenticated(false);
-    setCurrentUser(null);
-    sessionStorage.removeItem('nwa_admin_auth');
-    sessionStorage.removeItem('nwa_admin_user_name');
-    sessionStorage.removeItem('nwa_admin_user_email');
-    auth.signOut().catch(() => {});
-    setIsAdminMode(false);
+  const handleLoginSuccess = (user: AuthenticatedAdmin, token: string) => {
+    setAuthToken(token);
+    setCurrentUser(user);
+    setSessionNotice(null);
+    setIsLoginModalOpen(false);
+    setIsAdminMode(true);
+    setAdminView(user.mustChangePassword ? 'settings' : 'dashboard');
+    window.history.pushState(null, '', '/admin');
+    loadAdminData(token, user.role);
+  };
+
+  const handleTokenUpdated = (token: string, user: AuthenticatedAdmin) => {
+    setAuthToken(token);
+    setCurrentUser(user);
+  };
+
+  const handleLogout = async () => {
+    if (authToken) {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+      }).catch(() => {});
+    }
+    clearSessionState();
+    loadPublicData();
     window.history.pushState(null, '', '/');
   };
 
-  // Projects Handlers
+  // Projects Handlers (Owner & Editor)
   const handleAddProject = (p: Omit<Project, 'id' | 'lastEdited' | 'editedBy'>) => {
     const newProj: Project = {
       ...p,
       id: `proj-${Date.now()}`,
       lastEdited: 'Just now',
-      editedBy: 'Admin',
+      editedBy: currentUser?.name || currentUser?.email || 'Admin',
     };
-    setProjects([newProj, ...projects]);
+    setProjects((prev) => [newProj, ...prev]);
 
-    fetch('/api/projects', {
+    authFetch('/api/projects', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(newProj),
     }).catch(() => {});
   };
 
   const handleUpdateProject = (updated: Project) => {
-    setProjects(projects.map((p) => (p.id === updated.id ? updated : p)));
+    setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
 
-    fetch(`/api/projects/${updated.id}`, {
+    authFetch(`/api/projects/${encodeURIComponent(updated.id)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updated),
     }).catch(() => {});
   };
 
   const handleDeleteProject = (id: string) => {
-    setProjects(projects.filter((p) => p.id !== id));
+    setProjects((prev) => prev.filter((p) => p.id !== id));
 
-    fetch(`/api/projects/${id}`, {
+    authFetch(`/api/projects/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }).catch(() => {});
   };
 
-  // Jobs Handlers
+  // Jobs Handlers (Owner & Editor)
   const handleAddJob = (j: Omit<JobPosting, 'id' | 'postedDate'>) => {
     const newJob: JobPosting = {
       ...j,
       id: `job-${Date.now()}`,
       postedDate: new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
     };
-    setJobs([newJob, ...jobs]);
+    setJobs((prev) => [newJob, ...prev]);
 
-    fetch('/api/jobs', {
+    authFetch('/api/jobs', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(newJob),
     }).catch(() => {});
   };
 
   const handleUpdateJob = (updated: JobPosting) => {
-    setJobs(jobs.map((j) => (j.id === updated.id ? updated : j)));
+    setJobs((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
 
-    fetch(`/api/jobs/${updated.id}`, {
+    authFetch(`/api/jobs/${encodeURIComponent(updated.id)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updated),
     }).catch(() => {});
   };
 
   const handleDeleteJob = (id: string) => {
-    setJobs(jobs.filter((j) => j.id !== id));
+    setJobs((prev) => prev.filter((j) => j.id !== id));
 
-    fetch(`/api/jobs/${id}`, {
+    authFetch(`/api/jobs/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }).catch(() => {});
   };
 
-  // Application Handlers
+  // Application Handlers (Public Submit, Owner Manage)
   const handleSubmitApplication = (appData: {
     candidateName: string;
     email: string;
@@ -280,48 +342,17 @@ export function App() {
       description?: string;
     }>;
   }) => {
-    let attachments = appData.attachments || [];
-    if (attachments.length === 0) {
-      if (appData.resumeName) {
-        attachments = [{
-          name: appData.resumeName,
-          url: appData.resumeUrl || '/uploads/resumes/Sample_Architectural_CV.pdf',
-          type: appData.resumeType || 'PDF Document',
-          size: appData.resumeSize || '1.8 MB',
-          storageType: 'bucket',
-        }];
-      } else {
-        attachments = [{
-          name: 'Resume.pdf',
-          url: '/uploads/resumes/Sample_Architectural_CV.pdf',
-          type: 'PDF Document',
-          size: '1.2 MB',
-          storageType: 'bucket',
-        }];
-      }
-    }
-
-    const expSummary =
-      appData.experienceSummary && appData.experienceSummary.length > 0
-        ? appData.experienceSummary
-        : [{ role: 'Applicant', company: 'Portfolio & CV Submission', period: 'Current' }];
-
-    const newApp: Application = {
-      id: `app-${Date.now()}`,
-      candidateName: appData.candidateName,
-      position: appData.position,
-      appliedDate: new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
-      status: 'New',
-      email: appData.email,
-      phone: appData.phone || '',
-      portfolioUrl: appData.portfolioUrl,
-      avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80',
-      experienceSummary: expSummary,
-      attachments,
-      notes: appData.coverLetter ? `Cover Letter: ${appData.coverLetter}` : '',
-    };
-
-    setApplications([newApp, ...applications]);
+    const attachments = appData.attachments && appData.attachments.length > 0
+      ? appData.attachments
+      : appData.resumeName && appData.resumeUrl
+        ? [{
+            name: appData.resumeName,
+            url: appData.resumeUrl,
+            type: appData.resumeType || 'PDF Document',
+            size: appData.resumeSize || '1.8 MB',
+            storageType: 'bucket' as const,
+          }]
+        : [];
 
     fetch('/api/applications', {
       method: 'POST',
@@ -330,22 +361,28 @@ export function App() {
         ...appData,
         attachments,
       }),
-    }).catch((err) => {
-      console.error('Error posting application:', err);
-    });
+    })
+      .then((res) => (res.ok && isOwner ? res.json() : null))
+      .then((created) => {
+        if (created && created.id && isOwner) {
+          setApplications((prev) => [created, ...prev]);
+        }
+      })
+      .catch((err) => {
+        console.error('Error posting application:', err);
+      });
   };
 
   const handleUpdateApplication = (updated: Application) => {
-    setApplications(applications.map((a) => (a.id === updated.id ? updated : a)));
+    setApplications((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
 
-    fetch(`/api/applications/${updated.id}`, {
+    authFetch(`/api/applications/${encodeURIComponent(updated.id)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updated),
     }).catch(() => {});
   };
 
-  // Inquiry Handlers
+  // Inquiry Handlers (Public Submit, Owner Manage)
   const handleSubmitInquiry = (inquiry: {
     name: string;
     email: string;
@@ -353,46 +390,43 @@ export function App() {
     projectType: string;
     message: string;
   }) => {
-    const newInquiry: ContactInquiry = {
-      id: `inq-${Date.now()}`,
-      ...inquiry,
-      status: 'New',
-      createdAt: new Date().toISOString().split('T')[0],
-    };
-    setInquiries([newInquiry, ...inquiries]);
-
     fetch('/api/inquiries', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(inquiry),
-    }).catch(() => {});
+    })
+      .then((res) => (res.ok && isOwner ? res.json() : null))
+      .then((created) => {
+        if (created && created.id && isOwner) {
+          setInquiries((prev) => [created, ...prev]);
+        }
+      })
+      .catch(() => {});
   };
 
   const handleUpdateInquiry = (updated: ContactInquiry) => {
-    setInquiries(inquiries.map((inq) => (inq.id === updated.id ? updated : inq)));
+    setInquiries((prev) => prev.map((inq) => (inq.id === updated.id ? updated : inq)));
 
-    fetch(`/api/inquiries/${updated.id}`, {
+    authFetch(`/api/inquiries/${encodeURIComponent(updated.id)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updated),
     }).catch(() => {});
   };
 
   const handleDeleteInquiry = (id: string) => {
-    setInquiries(inquiries.filter((inq) => inq.id !== id));
+    setInquiries((prev) => prev.filter((inq) => inq.id !== id));
 
-    fetch(`/api/inquiries/${id}`, {
+    authFetch(`/api/inquiries/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }).catch(() => {});
   };
 
-  // Settings Handler
+  // Settings Handler (Owner only)
   const handleUpdateSettings = (newSettings: StudioSettings) => {
     setSettings(newSettings);
 
-    fetch('/api/settings', {
+    authFetch('/api/settings', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(newSettings),
     }).catch(() => {});
   };
@@ -400,7 +434,7 @@ export function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen bg-[#f8f9fa] text-[#191c1d] flex flex-col font-sans selection:bg-[#a33e00] selection:text-white antialiased">
-      {isAdminMode ? (
+      {isAdminMode && isAuthenticated ? (
         /* Admin Portal View Layout */
         <div className="flex-1 flex flex-col md:flex-row min-h-screen">
           {/* Mobile Admin Bar */}
@@ -408,7 +442,7 @@ export function App() {
             <div className="flex items-center gap-3">
               {adminView !== 'dashboard' && (
                 <button
-                  onClick={() => setAdminView('dashboard')}
+                  onClick={() => handleAdminNavigate('dashboard')}
                   className="flex items-center gap-1 text-xs label-caps bg-white/10 hover:bg-[#a33e00] px-2.5 py-1.5 rounded transition-colors text-white font-medium"
                   title="Back to Dashboard"
                 >
@@ -427,7 +461,9 @@ export function App() {
                   ? 'Applications'
                   : adminView === 'inquiries'
                   ? 'Client Inquiries'
-                  : 'Settings'}
+                  : isOwner
+                  ? 'Settings'
+                  : 'Account'}
               </span>
             </div>
 
@@ -442,7 +478,7 @@ export function App() {
           {/* Side Nav */}
           <SideNavBar
             currentView={adminView}
-            onNavigate={(view) => setAdminView(view)}
+            onNavigate={handleAdminNavigate}
             onExitAdmin={handleLogout}
             inquiriesCount={inquiries.length}
             currentUser={currentUser}
@@ -456,7 +492,8 @@ export function App() {
                 jobs={jobs}
                 applications={applications}
                 inquiries={inquiries}
-                onNavigate={(v) => setAdminView(v)}
+                userRole={currentUser?.role}
+                onNavigate={handleAdminNavigate}
                 onExitAdmin={handleLogout}
               />
             )}
@@ -464,53 +501,63 @@ export function App() {
             {adminView === 'projects' && (
               <AdminProjects
                 projects={projects}
+                authToken={authToken}
                 onAddProject={handleAddProject}
                 onUpdateProject={handleUpdateProject}
                 onDeleteProject={handleDeleteProject}
-                onNavigate={(v) => setAdminView(v)}
+                onNavigate={handleAdminNavigate}
               />
             )}
 
             {adminView === 'jobs' && (
               <AdminJobs
                 jobs={jobs}
-                applications={applications}
+                applications={isOwner ? applications : []}
                 onAddJob={handleAddJob}
                 onUpdateJob={handleUpdateJob}
                 onDeleteJob={handleDeleteJob}
-                onViewApplications={(jobTitle) => {
-                  setSelectedJobFilter(jobTitle);
-                  setAdminView('applications');
-                }}
-                onNavigate={(v) => setAdminView(v)}
+                onViewApplications={
+                  isOwner
+                    ? (jobTitle) => {
+                        setSelectedJobFilter(jobTitle);
+                        setAdminView('applications');
+                      }
+                    : undefined
+                }
+                onNavigate={handleAdminNavigate}
               />
             )}
 
-            {adminView === 'applications' && (
+            {adminView === 'applications' && isOwner && (
               <AdminApplications
                 applications={applications}
                 jobs={jobs}
+                authToken={authToken}
                 selectedJobFilter={selectedJobFilter}
                 onClearJobFilter={() => setSelectedJobFilter(null)}
                 onUpdateApplication={handleUpdateApplication}
-                onNavigate={(v) => setAdminView(v)}
+                onNavigate={handleAdminNavigate}
               />
             )}
 
-            {adminView === 'inquiries' && (
+            {adminView === 'inquiries' && isOwner && (
               <AdminInquiries
                 inquiries={inquiries}
                 onUpdateInquiry={handleUpdateInquiry}
                 onDeleteInquiry={handleDeleteInquiry}
-                onNavigate={(v) => setAdminView(v)}
+                onNavigate={handleAdminNavigate}
               />
             )}
 
             {adminView === 'settings' && (
               <AdminSettings
                 settings={settings}
+                authToken={authToken}
+                currentUser={currentUser}
                 onUpdateSettings={handleUpdateSettings}
-                onNavigate={(v) => setAdminView(v)}
+                onTokenUpdated={handleTokenUpdated}
+                onAuthExpired={handleAuthExpired}
+                onNavigate={handleAdminNavigate}
               />
             )}
           </div>
@@ -556,11 +603,13 @@ export function App() {
         </div>
       )}
 
-      {/* Admin Login Modal Flow */}
+      {/* Admin Login / Initial Owner Setup Modal */}
       <AdminLoginModal
         isOpen={isLoginModalOpen}
+        sessionNotice={sessionNotice}
         onClose={() => {
           setIsLoginModalOpen(false);
+          setSessionNotice(null);
           if (window.location.pathname === '/admin' || window.location.hash === '#admin') {
             window.history.pushState(null, '', '/');
           }

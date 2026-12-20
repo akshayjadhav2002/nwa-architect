@@ -7,7 +7,7 @@
 - **Frontend**: React 18 with TypeScript, Tailwind CSS, Lucide Icons, and Google Material Symbols.
 - **Backend**: Node.js Express server with TypeScript (`server.ts`).
 - **Database**: Cloud SQL PostgreSQL (`asia-southeast1`) managed via Drizzle ORM.
-- **Authentication**: Firebase Authentication (Google OAuth) + Studio Credential verification with session synchronization.
+- **Authentication**: Individual email + salted `scrypt` hashed passwords stored in Cloud SQL PostgreSQL (`admin_accounts`), HMAC-SHA256 bearer session tokens held strictly in memory, and Owner/Editor role-based access control.
 - **Build System**: Vite (client-side bundling) + esbuild (server-side CommonJS bundle compilation).
 
 ---
@@ -43,7 +43,8 @@
 │                    (asia-southeast1)                        │
 │  - projects            - jobs                               │
 │  - applications        - contact_inquiries                  │
-│  - studio_settings     - users                              │
+│  - studio_settings     - admin_accounts                     │
+│  - users (legacy sync)                                      │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -120,6 +121,20 @@ Tracks authenticated administrators synced from Firebase Authentication.
 - `email` (`text`, Not Null): User email address.
 - `created_at` (`timestamp`, Default: `NOW()`): Creation timestamp.
 
+### 3.7. `admin_accounts`
+Stores approved studio administrator accounts with individual salted password hashes and role permissions.
+- `id` (`text`, Primary Key): Account identifier.
+- `email` (`text`, Not Null, Unique): Normalized lowercase approved email address.
+- `name` (`text`, Not Null): Display name.
+- `role` (`text`, Not Null, Default: `'editor'`): Access role (`'owner'` | `'editor'`).
+- `status` (`text`, Not Null, Default: `'active'`): Account state (`'active'` | `'disabled'`).
+- `password_hash` (`text`, Not Null): `scrypt` derived key hash (hex).
+- `password_salt` (`text`, Not Null): Unique random 16-byte salt per account (hex).
+- `must_change_password` (`boolean`, Not Null, Default: `false`): Prompts user to update temporary password.
+- `token_version` (`integer`, Not Null, Default: `1`): Incremented on logout, password change/reset, role change, or disable to immediately revoke existing tokens.
+- `last_login_at` (`timestamp`, Nullable): Timestamp of last successful sign-in.
+- `created_at` / `updated_at` (`timestamp`, Default: `NOW()`): Audit timestamps.
+
 ---
 
 ## 4. API Specification
@@ -127,53 +142,70 @@ Tracks authenticated administrators synced from Firebase Authentication.
 All API endpoints return JSON and are hosted under the `/api` prefix on port 3000.
 
 ### 4.1. Media, Resume & Document Storage Endpoints
-- `POST /api/upload`: Accepts base64 or dataUrl payloads up to 25MB for images and documents. When `isResume: true` or document extensions (`.pdf`, `.doc`, `.docx`) are detected, securely stores them in the persistent resume bucket filesystem `/uploads/resumes/` with sanitized timestamped filenames and returns `{ success: true, url: "/uploads/resumes/:filename", filename, sizeFormatted, type }`.
-- `POST /api/upload/resume`: Dedicated document upload route that validates PDF, Word, and text documents, saves to the persistent bucket storage `/uploads/resumes/`, and returns rich metadata (`url`, `sizeFormatted`, `storageType: "bucket"`, `uploadedAt`).
-- `GET /api/resumes/download/:filename`: Secure static download endpoint with `Content-Disposition: attachment` headers allowing administrators and studio reviewers to download candidate resumes and portfolios directly to local storage.
-- `GET /uploads/resumes/:filename`: Direct static file serving route configured with `Content-Disposition: inline` for immediate in-app browser and iframe PDF previews.
+- `POST /api/upload/resume` (**Public**): Accepts PDF, DOC, DOCX, or TXT resume uploads up to 15MB from job applicants and stores them privately under `/uploads/resumes/`.
+- `POST /api/upload` & `POST /api/upload/image` (**Owner & Editor**): Accepts PNG, JPG, JPEG, WEBP, or GIF images up to 20MB (blocks SVG/executable uploads) and saves them to `/uploads/projects/`.
+- `POST /api/storage/delete` (**Owner & Editor**): Deletes stored files with path-confinement checks; Editors can only delete project images (resume deletion is Owner-only).
+- `GET /api/resumes/download/:filename` (**Owner only**): Serves private candidate resumes as downloads with path-confinement validation.
+- `GET /api/resumes/view/:filename` (**Owner only**): Serves private candidate resumes inline with `X-Content-Type-Options: nosniff`.
+- Direct static access to `/uploads/resumes/*` is blocked (`403 Forbidden`). `/uploads` only serves approved raster image extensions.
 
 ### 4.2. Projects Endpoints
-- `GET /api/projects`: Retrieve all projects ordered by newest creation date.
-- `POST /api/projects`: Create a new project record.
-- `PUT /api/projects/:id`: Update an existing project record by ID.
-- `DELETE /api/projects/:id`: Delete a project record by ID.
+- `GET /api/projects` (**Public**): Retrieve all projects ordered by newest creation date.
+- `POST /api/projects` (**Owner & Editor**): Create a new project record (with URL sanitization).
+- `PUT /api/projects/:id` (**Owner & Editor**): Update an existing project record by ID.
+- `DELETE /api/projects/:id` (**Owner & Editor**): Delete a project record by ID and clean up stored images.
 
 ### 4.3. Jobs Endpoints
-- `GET /api/jobs`: Retrieve all job postings.
-- `POST /api/jobs`: Create a new job posting.
-- `PUT /api/jobs/:id`: Update an existing job posting by ID.
-- `DELETE /api/jobs/:id`: Delete a job posting by ID.
+- `GET /api/jobs` (**Public / Authenticated**): Returns only `Active` jobs publicly; returns all jobs (`Active`, `Draft`, `Archived`) when authenticated.
+- `POST /api/jobs` (**Owner & Editor**): Create a new job posting.
+- `PUT /api/jobs/:id` (**Owner & Editor**): Update an existing job posting by ID.
+- `DELETE /api/jobs/:id` (**Owner & Editor**): Delete a job posting by ID.
 
 ### 4.4. Applications Endpoints
-- `GET /api/applications`: Retrieve all applicant submissions.
-- `POST /api/applications`: Submit a new candidate application.
-- `PUT /api/applications/:id`: Update applicant review status or internal notes.
-- `DELETE /api/applications/:id`: Delete an application record.
+- `POST /api/applications` (**Public**): Submit a new candidate application (forces `status: 'New'` server-side and sanitizes attachment URLs).
+- `GET /api/applications` (**Owner only**): Retrieve all applicant submissions.
+- `PUT /api/applications/:id` (**Owner only**): Update applicant review status or internal notes.
+- `DELETE /api/applications/:id` (**Owner only**): Delete an application record and associated resume files.
 
-### 4.4. Contact Inquiries Endpoints
-- `GET /api/inquiries`: Retrieve all prospective client inquiries.
-- `POST /api/inquiries`: Submit a new inquiry from the contact form.
-- `DELETE /api/inquiries/:id`: Delete an inquiry record.
+### 4.5. Contact Inquiries Endpoints
+- `POST /api/inquiries` (**Public**): Submit a new inquiry from the contact form and trigger automated email dispatch.
+- `GET /api/inquiries` (**Owner only**): Retrieve all prospective client inquiries.
+- `PUT /api/inquiries/:id` (**Owner only**): Update inquiry status (`New` / `Contacted`).
+- `DELETE /api/inquiries/:id` (**Owner only**): Delete an inquiry record.
 
-### 4.5. Studio Settings Endpoints
-- `GET /api/settings`: Retrieve the studio profile, team roster, and security settings.
-- `PUT /api/settings`: Update studio profile details, add/remove team members, or toggle security options.
+### 4.6. Studio Settings Endpoints
+- `GET /api/settings` (**Owner only**): Retrieve studio profile and security preferences.
+- `PUT /api/settings` (**Owner only**): Update studio profile details and security preferences.
 
-### 4.6. Auth Sync Endpoints
-- `POST /api/auth/sync`: Synchronizes a Firebase authenticated user to the PostgreSQL `users` table.
+### 4.7. Authentication & Approved Admin Account Endpoints
+- `GET /api/auth/setup-status` (**Public**): Reports whether first-run Owner setup is required and whether `ADMIN_BOOTSTRAP_PASSCODE` / `ADMIN_ALLOWED_EMAILS` are configured.
+- `POST /api/auth/setup` (**One-time Setup**): Initializes the first active Owner account (respects `ADMIN_BOOTSTRAP_PASSCODE` and `ADMIN_ALLOWED_EMAILS` if set) and permanently locks once an active Owner exists.
+- `POST /api/auth/login` (**Public, Rate-Limited**): Verifies normalized email against active `admin_accounts` rows using timing-safe `scrypt` comparison and issues a 12-hour HMAC-SHA256 bearer token.
+- `GET /api/auth/me` (**Authenticated**): Returns the active verified user and role.
+- `POST /api/auth/logout` (**Authenticated**): Increments `token_version` to revoke existing sessions immediately.
+- `POST /api/auth/change-password` (**Authenticated**): Allows Owners and Editors to update their own password (min 10 chars, letters + numbers) and issues a fresh token.
+- `POST /api/auth/sync` (**Owner only**): Legacy Firebase user sync locked strictly to authenticated Owners.
+- `GET /api/admin/accounts` (**Owner only**): Lists approved accounts (excluding password hashes/salts) alongside `ADMIN_ALLOWED_EMAILS`.
+- `POST /api/admin/accounts` (**Owner only**): Approves a new email with role (`owner` | `editor`) and temporary hashed password.
+- `PUT /api/admin/accounts/:id` (**Owner only**): Updates name, role, or active/disabled status (blocks disabling or demoting the last active Owner).
+- `POST /api/admin/accounts/:id/reset-password` (**Owner only**): Sets a new temporary password and revokes existing sessions.
+- `DELETE /api/admin/accounts/:id` (**Owner only**): Removes an approved account (blocks deleting self or the last active Owner).
 
 ---
 
-## 5. Authentication & State Management
+## 5. Authentication, Authorization & State Management
 
-1. **Authentication Providers**:
-   - **Google Sign-In**: Integrated using Firebase Authentication (`signInWithPopup` via `googleAuthProvider`).
-   - **Studio Credentials**: Verified against studio administrative records with instant validation for studio personnel.
-2. **Session Persistence**:
-   - Firebase Auth state listener (`onAuthStateChanged`) monitors the active session.
-   - User identity (`name`, `email`) is synchronized to `sessionStorage` (`nwa_admin_user_name`, `nwa_admin_user_email`, `nwa_admin_auth`).
-3. **Dynamic User Display**:
-   - The navigation sidebar footer dynamically renders the authenticated user's name/email and live status indicator rather than a static string.
+1. **Approved Emails & Individual Hashed Passwords**:
+   - No hardcoded or shared passwords exist. Each approved user has a unique salted `scrypt` hash in PostgreSQL `admin_accounts`.
+   - Server environment variables: `ADMIN_ALLOWED_EMAILS` (optional comma-separated owner/admin email allowlist), `ADMIN_BOOTSTRAP_PASSCODE` (optional first-run setup passcode), and `ADMIN_SESSION_SECRET` (HMAC signing secret; falls back to random per-process key when omitted).
+2. **In-Memory Session Handling**:
+   - Bearer tokens and current user state live strictly in React memory (`src/App.tsx`). No auth flags or tokens are stored in `localStorage` or `sessionStorage`.
+   - Every authenticated API request attaches `Authorization: Bearer <token>`; `401` responses clear memory state and reopen the sign-in dialog.
+3. **Role-Based Access Control (Owner vs Editor)**:
+   - **Owner**: Full access across Projects, Job Postings, Applications & Private Resumes, Client Inquiries, Studio Settings, and Approved Email Management.
+   - **Editor**: Access strictly to Projects, Job Postings, and own Account Security (password change). Restricted server endpoints return `403`, and restricted UI tabs/cards are hidden.
+4. **Private Candidate Resumes**:
+   - Resumes are served exclusively via authenticated Owner endpoints into temporary Blob URLs for viewing and downloading.
 
 ---
 
@@ -380,6 +412,15 @@ All API endpoints return JSON and are hosted under the `/api` prefix on port 300
 
 - **Home Page "Our Services" Studio Section**:
   - Replaced the legacy Studio teaser block in `PortfolioView.tsx` with the **Our Services** section (`Building Design`, `Periodic Site Supervisions`, `Statutory Compliances`, and `Estimate, Bill Checking & Tendering`), accompanied by an "About NWA Architects" link to the full practice overview.
+
+- **Approved-Email Authentication & Role-Based Authorization (Owner / Editor)**:
+  - Added `admin_accounts` table in Cloud SQL PostgreSQL (`src/db/schema.ts`, synced via Drizzle) with per-account salted `scrypt` password hashes, `role` (`owner` | `editor`), `status` (`active` | `disabled`), `must_change_password`, and `token_version` session revocation.
+  - Added `src/lib/authSecurity.ts`, `src/db/adminAccounts.ts`, and replaced `src/middleware/auth.ts` with `requireAuth` / `requireRole` enforcing live DB checks on every protected route.
+  - Removed hardcoded demo credentials (`studio2024`), demo auto-fill buttons, `sessionStorage` auth persistence, and Firebase auto-login.
+  - Added one-time **Initial Owner Setup** flow in `AdminLoginModal.tsx` (`/api/auth/setup-status`, `/api/auth/setup`), supporting optional `ADMIN_BOOTSTRAP_PASSCODE` and `ADMIN_ALLOWED_EMAILS`.
+  - Locked private candidate resumes behind Owner-only `/api/resumes/view/:filename` and `/api/resumes/download/:filename` endpoints fetched into temporary Blob URLs in `AdminApplications.tsx`, blocked direct `/uploads/resumes/*` access, restricted project uploads to authenticated raster images (no SVG), and updated `ApplyModal.tsx` to use public `/api/upload/resume`.
+  - Upgraded `AdminSettings.tsx` with PostgreSQL-backed **Approved Emails & Roles** management (for Owners) and self-service **Change My Password** (for Owners and Editors).
+  - Updated `SideNavBar.tsx`, `AdminDashboard.tsx`, and `App.tsx` to hold bearer tokens strictly in memory and enforce Owner/Editor view gating.
 
 Whenever a new feature is implemented, a data model is altered, or a UI component is modified:
 1. Update this `TECHNICAL_DOCUMENTATION.md` file reflecting the updated schema, routes, or component behavior.

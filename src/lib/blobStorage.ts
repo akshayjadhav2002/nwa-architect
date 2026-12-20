@@ -191,11 +191,16 @@ export async function uploadToStorage(options: {
 /**
  * Delete a file from Vercel Blob or local storage
  */
-export async function deleteFromStorage(urlOrPath: string): Promise<boolean> {
+export async function deleteFromStorage(
+  urlOrPath: string,
+  options?: { allowResumes?: boolean }
+): Promise<boolean> {
   if (!urlOrPath || typeof urlOrPath !== 'string') return false;
 
   const trimmed = urlOrPath.trim();
   if (!trimmed) return false;
+
+  const allowResumes = options?.allowResumes !== false;
 
   // Ignore external third-party placeholder domains (like Unsplash, Google avatars, etc.)
   if (
@@ -207,14 +212,18 @@ export async function deleteFromStorage(urlOrPath: string): Promise<boolean> {
     return false;
   }
 
+  // Prevent editors from deleting resume files
+  if (!allowResumes && /\/resumes\//i.test(trimmed)) {
+    return false;
+  }
+
   let deletedAny = false;
 
-  // 1. Check if it is a Vercel Blob URL or blob pathname
+  // 1. Check if it is a Vercel Blob URL
   if (
     trimmed.includes('blob.vercel-storage.com') ||
     trimmed.includes('vercel-storage') ||
-    trimmed.includes('vercel-blob') ||
-    (isVercelBlobConfigured() && trimmed.startsWith('https://'))
+    trimmed.includes('vercel-blob')
   ) {
     if (isVercelBlobConfigured()) {
       try {
@@ -228,25 +237,38 @@ export async function deleteFromStorage(urlOrPath: string): Promise<boolean> {
     }
   }
 
-  // 2. Local storage deletion (handle both relative /uploads/... paths and standalone filenames)
+  // 2. Local storage deletion with strict directory confinement
   try {
+    const uploadsRoot = path.resolve(process.cwd(), 'uploads');
+    const resumesRoot = path.resolve(uploadsRoot, 'resumes');
     const cleanPath = trimmed.split('?')[0];
     const filename = path.basename(cleanPath);
 
-    // List of candidate paths on the server
-    const possiblePaths = [
-      path.resolve(process.cwd(), 'uploads', filename),
-      path.resolve(process.cwd(), 'uploads', 'resumes', filename),
-      path.resolve(process.cwd(), 'uploads', 'projects', filename),
-      path.resolve(process.cwd(), cleanPath.replace(/^\/+/, '')),
-    ];
+    if (!filename || filename === '.' || filename === '..') {
+      return deletedAny;
+    }
 
-    for (const p of possiblePaths) {
-      if (fs.existsSync(p)) {
-        const stat = fs.statSync(p);
+    const candidateDirs = allowResumes
+      ? [
+          path.resolve(uploadsRoot, 'projects'),
+          path.resolve(uploadsRoot, 'resumes'),
+          uploadsRoot,
+        ]
+      : [
+          path.resolve(uploadsRoot, 'projects'),
+          uploadsRoot,
+        ];
+
+    for (const dir of candidateDirs) {
+      const resolved = path.resolve(dir, filename);
+      if (!resolved.startsWith(uploadsRoot + path.sep)) continue;
+      if (!allowResumes && resolved.startsWith(resumesRoot + path.sep)) continue;
+
+      if (fs.existsSync(resolved)) {
+        const stat = fs.statSync(resolved);
         if (stat.isFile()) {
-          fs.unlinkSync(p);
-          console.log(`[Storage] Deleted local file: ${p}`);
+          fs.unlinkSync(resolved);
+          console.log(`[Storage] Deleted local file: ${resolved}`);
           deletedAny = true;
         }
       }

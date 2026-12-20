@@ -1,11 +1,12 @@
 import React from 'react';
-import { Project, JobPosting, Application, ContactInquiry } from '../../types';
+import { Project, JobPosting, Application, ContactInquiry, AdminRole } from '../../types';
 
 interface AdminDashboardProps {
   projects: Project[];
   jobs: JobPosting[];
   applications: Application[];
   inquiries?: ContactInquiry[];
+  userRole?: AdminRole;
   onNavigate: (view: 'dashboard' | 'projects' | 'jobs' | 'applications' | 'inquiries' | 'settings') => void;
   onExitAdmin?: () => void;
 }
@@ -15,9 +16,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   jobs,
   applications,
   inquiries = [],
+  userRole = 'owner',
   onNavigate,
   onExitAdmin,
 }) => {
+  const isOwner = userRole === 'owner';
   const activeJobsCount = jobs.filter((j) => j.status === 'Active').length;
   const newAppsCount = applications.filter((a) => a.status === 'New' || a.status === 'Reviewing').length;
 
@@ -54,7 +57,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </header>
 
       {/* Summary Cards Grid (Bento Style) */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+      <section className={`grid grid-cols-1 sm:grid-cols-2 ${isOwner ? 'lg:grid-cols-4' : 'lg:grid-cols-2'} gap-6`}>
         {/* Card 1: Total Projects */}
         <div
           onClick={() => onNavigate('projects')}
@@ -97,47 +100,51 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </div>
 
-        {/* Card 3: New Applications */}
-        <div
-          onClick={() => onNavigate('applications')}
-          className="bg-[#edeeef] p-6 sm:p-8 border border-[#747878]/15 hover:border-[#747878]/40 transition-colors relative group cursor-pointer"
-        >
-          <div className="flex justify-between items-start mb-8 sm:mb-12">
-            <span className="label-caps text-[#444748] uppercase tracking-widest text-xs">
-              Applications
-            </span>
-            <span className="material-symbols-outlined text-[#a33e00]">
-              description
-            </span>
-          </div>
-          <div>
-            <div className="font-serif text-4xl sm:text-6xl font-bold text-[#000000] mb-2">
-              {applications.length < 10 ? `0${applications.length}` : applications.length}
+        {/* Card 3: New Applications (Owner only) */}
+        {isOwner && (
+          <div
+            onClick={() => onNavigate('applications')}
+            className="bg-[#edeeef] p-6 sm:p-8 border border-[#747878]/15 hover:border-[#747878]/40 transition-colors relative group cursor-pointer"
+          >
+            <div className="flex justify-between items-start mb-8 sm:mb-12">
+              <span className="label-caps text-[#444748] uppercase tracking-widest text-xs">
+                Applications
+              </span>
+              <span className="material-symbols-outlined text-[#a33e00]">
+                description
+              </span>
             </div>
-            <p className="text-xs text-[#444748]">{newAppsCount} pending review</p>
+            <div>
+              <div className="font-serif text-4xl sm:text-6xl font-bold text-[#000000] mb-2">
+                {applications.length < 10 ? `0${applications.length}` : applications.length}
+              </div>
+              <p className="text-xs text-[#444748]">{newAppsCount} pending review</p>
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Card 4: Client Inquiries */}
-        <div
-          onClick={() => onNavigate('inquiries')}
-          className="bg-[#edeeef] p-6 sm:p-8 border border-[#747878]/15 hover:border-[#747878]/40 transition-colors relative group cursor-pointer"
-        >
-          <div className="flex justify-between items-start mb-8 sm:mb-12">
-            <span className="label-caps text-[#444748] uppercase tracking-widest text-xs">
-              Client Inquiries
-            </span>
-            <span className="material-symbols-outlined text-[#a33e00]">
-              mail
-            </span>
-          </div>
-          <div>
-            <div className="font-serif text-4xl sm:text-6xl font-bold text-[#000000] mb-2">
-              {inquiries.length < 10 ? `0${inquiries.length}` : inquiries.length}
+        {/* Card 4: Client Inquiries (Owner only) */}
+        {isOwner && (
+          <div
+            onClick={() => onNavigate('inquiries')}
+            className="bg-[#edeeef] p-6 sm:p-8 border border-[#747878]/15 hover:border-[#747878]/40 transition-colors relative group cursor-pointer"
+          >
+            <div className="flex justify-between items-start mb-8 sm:mb-12">
+              <span className="label-caps text-[#444748] uppercase tracking-widest text-xs">
+                Client Inquiries
+              </span>
+              <span className="material-symbols-outlined text-[#a33e00]">
+                mail
+              </span>
             </div>
-            <p className="text-xs text-[#444748]">Website commissions received</p>
+            <div>
+              <div className="font-serif text-4xl sm:text-6xl font-bold text-[#000000] mb-2">
+                {inquiries.length < 10 ? `0${inquiries.length}` : inquiries.length}
+              </div>
+              <p className="text-xs text-[#444748]">Website commissions received</p>
+            </div>
           </div>
-        </div>
+        )}
       </section>
 
       {/* Main Complex Section */}
@@ -200,29 +207,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </span>
               </button>
 
-              <button
-                onClick={() => onNavigate('applications')}
-                className="w-full flex items-center justify-between p-4 border border-[#747878]/30 hover:border-[#a33e00] transition-colors group bg-white"
-              >
-                <span className="label-caps text-[#000000] uppercase group-hover:text-[#a33e00]">
-                  Review Applications
-                </span>
-                <span className="material-symbols-outlined text-[#747878] group-hover:text-[#a33e00]">
-                  arrow_forward
-                </span>
-              </button>
+              {isOwner && (
+                <>
+                  <button
+                    onClick={() => onNavigate('applications')}
+                    className="w-full flex items-center justify-between p-4 border border-[#747878]/30 hover:border-[#a33e00] transition-colors group bg-white cursor-pointer"
+                  >
+                    <span className="label-caps text-[#000000] uppercase group-hover:text-[#a33e00]">
+                      Review Applications
+                    </span>
+                    <span className="material-symbols-outlined text-[#747878] group-hover:text-[#a33e00]">
+                      arrow_forward
+                    </span>
+                  </button>
 
-              <button
-                onClick={() => onNavigate('inquiries')}
-                className="w-full flex items-center justify-between p-4 border border-[#747878]/30 hover:border-[#a33e00] transition-colors group bg-white"
-              >
-                <span className="label-caps text-[#000000] uppercase group-hover:text-[#a33e00]">
-                  Client Inquiries
-                </span>
-                <span className="material-symbols-outlined text-[#747878] group-hover:text-[#a33e00]">
-                  mail
-                </span>
-              </button>
+                  <button
+                    onClick={() => onNavigate('inquiries')}
+                    className="w-full flex items-center justify-between p-4 border border-[#747878]/30 hover:border-[#a33e00] transition-colors group bg-white cursor-pointer"
+                  >
+                    <span className="label-caps text-[#000000] uppercase group-hover:text-[#a33e00]">
+                      Client Inquiries
+                    </span>
+                    <span className="material-symbols-outlined text-[#747878] group-hover:text-[#a33e00]">
+                      mail
+                    </span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
 

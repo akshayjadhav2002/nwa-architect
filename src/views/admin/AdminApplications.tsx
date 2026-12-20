@@ -4,6 +4,7 @@ import { Application, JobPosting } from '../../types';
 interface AdminApplicationsProps {
   applications: Application[];
   jobs?: JobPosting[];
+  authToken: string | null;
   selectedJobFilter?: string | null;
   onClearJobFilter?: () => void;
   onUpdateApplication: (app: Application) => void;
@@ -13,6 +14,7 @@ interface AdminApplicationsProps {
 export const AdminApplications: React.FC<AdminApplicationsProps> = ({
   applications,
   jobs = [],
+  authToken,
   selectedJobFilter,
   onClearJobFilter,
   onUpdateApplication,
@@ -94,10 +96,23 @@ export const AdminApplications: React.FC<AdminApplicationsProps> = ({
     }
   };
 
-  const handleOpenInNewTab = (att: { url: string; name: string; type?: string }) => {
-    if (!att.url) return;
+  const extractResumeFilename = (att: { url: string; name: string }): string => {
+    if (att.url && (att.url.startsWith('/uploads/resumes/') || att.url.startsWith('/api/resumes/'))) {
+      const segment = att.url.split('/').pop() || '';
+      try {
+        return decodeURIComponent(segment) || att.name;
+      } catch {
+        return segment || att.name;
+      }
+    }
+    return att.name;
+  };
 
-    if (att.url.startsWith('data:')) {
+  const fetchAuthorizedResumeBlob = async (
+    att: { url: string; name: string; type?: string },
+    mode: 'view' | 'download'
+  ): Promise<{ blobUrl: string; filename: string } | null> => {
+    if (att.url && att.url.startsWith('data:')) {
       try {
         const arr = att.url.split(',');
         const mimeMatch = arr[0].match(/:(.*?);/);
@@ -109,19 +124,67 @@ export const AdminApplications: React.FC<AdminApplicationsProps> = ({
           u8arr[n] = bstr.charCodeAt(n);
         }
         const blob = new Blob([u8arr], { type: mime });
-        const blobUrl = URL.createObjectURL(blob);
-        window.open(blobUrl, '_blank', 'noopener,noreferrer');
-        return;
-      } catch (err) {
-        console.warn('Failed to convert base64 blob for opening in new tab:', err);
+        return { blobUrl: URL.createObjectURL(blob), filename: att.name };
+      } catch {
+        showToast('Could not read attached document.');
+        return null;
       }
     }
 
-    const openUrl = att.url.startsWith('/uploads') || att.url.startsWith('http')
-      ? att.url
-      : `/uploads/resumes/${encodeURIComponent(att.name)}`;
+    if (!authToken) {
+      showToast('Owner sign-in is required to access candidate resumes.');
+      return null;
+    }
 
-    window.open(openUrl, '_blank', 'noopener,noreferrer');
+    const filename = extractResumeFilename(att);
+    const endpoint = mode === 'download'
+      ? `/api/resumes/download/${encodeURIComponent(filename)}`
+      : `/api/resumes/view/${encodeURIComponent(filename)}`;
+
+    try {
+      const res = await fetch(endpoint, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        showToast(errData.error || 'Unable to load candidate resume.');
+        return null;
+      }
+      const blob = await res.blob();
+      return { blobUrl: URL.createObjectURL(blob), filename: att.name || filename };
+    } catch {
+      showToast('Network error while retrieving resume.');
+      return null;
+    }
+  };
+
+  const handleOpenInNewTab = async (att: { url: string; name: string; type?: string }) => {
+    if (!att.url && !att.name) return;
+    if (att.url && /^https?:\/\//i.test(att.url)) {
+      window.open(att.url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const result = await fetchAuthorizedResumeBlob(att, 'view');
+    if (!result) return;
+    window.open(result.blobUrl, '_blank', 'noopener,noreferrer');
+    setTimeout(() => URL.revokeObjectURL(result.blobUrl), 60000);
+  };
+
+  const handleDownloadResume = async (att: { url: string; name: string; type?: string }) => {
+    if (!att.url && !att.name) return;
+    if (att.url && /^https?:\/\//i.test(att.url)) {
+      window.open(att.url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const result = await fetchAuthorizedResumeBlob(att, 'download');
+    if (!result) return;
+    const link = document.createElement('a');
+    link.href = result.blobUrl;
+    link.download = result.filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(result.blobUrl), 5000);
   };
 
   return (
@@ -403,7 +466,7 @@ export const AdminApplications: React.FC<AdminApplicationsProps> = ({
                   )}
                   {currentApp.portfolioUrl && (
                     <a
-                      href={`https://${currentApp.portfolioUrl}`}
+                      href={/^https?:\/\//i.test(currentApp.portfolioUrl) ? currentApp.portfolioUrl : `https://${currentApp.portfolioUrl}`}
                       target="_blank"
                       rel="noreferrer"
                       className="flex items-center gap-2 text-[#444748] hover:text-[#a33e00] transition-colors label-caps truncate"
@@ -462,9 +525,6 @@ export const AdminApplications: React.FC<AdminApplicationsProps> = ({
                   {currentApp.attachments && currentApp.attachments.length > 0 ? (
                     currentApp.attachments.map((att, idx) => {
                       const isPdf = att.name.toLowerCase().endsWith('.pdf') || att.type?.toLowerCase().includes('pdf');
-                      const downloadUrl = att.url && att.url.startsWith('/uploads')
-                        ? `/api/resumes/download/${encodeURIComponent(att.name)}`
-                        : att.url;
 
                       return (
                         <div
@@ -487,7 +547,7 @@ export const AdminApplications: React.FC<AdminApplicationsProps> = ({
                                 <span className="text-[#a33e00]">{att.type || 'Document'}</span>
                               </div>
                               <span className="inline-block text-[9px] label-caps uppercase tracking-wider text-emerald-800 bg-emerald-50 px-1.5 py-0.5 mt-1 border border-emerald-200">
-                                Storage Bucket Verified
+                                Private Owner Access
                               </span>
                             </div>
                           </div>
@@ -504,17 +564,15 @@ export const AdminApplications: React.FC<AdminApplicationsProps> = ({
                               <span>Open in New Tab</span>
                             </button>
 
-                            <a
-                              href={downloadUrl}
-                              download={att.name}
-                              target="_blank"
-                              rel="noreferrer"
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadResume(att)}
                               className="py-1.5 px-2.5 bg-white hover:bg-[#a33e00] hover:text-white text-[#444748] border border-[#747878]/30 label-caps uppercase font-bold text-[10px] text-center transition-colors flex items-center justify-center gap-1 cursor-pointer"
                               title="Download to device"
                             >
                               <span className="material-symbols-outlined text-xs">download</span>
                               <span>Download</span>
-                            </a>
+                            </button>
                           </div>
                         </div>
                       );
@@ -707,25 +765,24 @@ export const AdminApplications: React.FC<AdminApplicationsProps> = ({
                     </div>
                   )}
 
-                  <a
-                    href={previewingDoc.url}
-                    target="_blank"
-                    rel="noreferrer"
+                  <button
+                    type="button"
+                    onClick={() => handleOpenInNewTab(previewingDoc)}
                     className="px-3 py-1.5 border border-[#747878]/30 bg-white text-[#191c1d] label-caps text-xs font-bold uppercase hover:border-[#000000] hover:text-[#000000] transition-colors flex items-center gap-1.5 cursor-pointer"
                     title="Open document in a new browser tab"
                   >
                     <span className="material-symbols-outlined text-sm">open_in_new</span>
                     <span className="hidden md:inline">Open New Tab</span>
-                  </a>
+                  </button>
 
-                  <a
-                    href={previewingDoc.url}
-                    download={previewingDoc.name}
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadResume(previewingDoc)}
                     className="px-3 py-1.5 bg-[#000000] text-white label-caps text-xs font-bold uppercase hover:bg-[#a33e00] transition-colors flex items-center gap-1.5 cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-sm">download</span>
                     <span className="hidden sm:inline">Download</span>
-                  </a>
+                  </button>
 
                   <button
                     type="button"

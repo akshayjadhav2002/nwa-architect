@@ -109,8 +109,8 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ job, onClose, onSubmitAp
       return;
     }
 
-    if (file.size > 20 * 1024 * 1024) {
-      setUploadError('File size exceeds the 20MB limit.');
+    if (file.size > 15 * 1024 * 1024) {
+      setUploadError('File size exceeds the 15MB limit.');
       return;
     }
 
@@ -121,44 +121,32 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ job, onClose, onSubmitAp
       setIsUploading(true);
 
       try {
-        const response = await fetch('/api/upload', {
+        const response = await fetch('/api/upload/resume', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             filename: file.name,
             dataUrl,
-            isResume: true,
-            category: 'resume',
+            fileType: file.type,
           }),
         });
 
-        if (!response.ok) {
-          throw new Error('Upload failed on server');
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.url) {
+          setUploadError(data.error || 'Resume upload failed. Please upload a PDF, DOC, DOCX, or TXT file under 15MB.');
+          return;
         }
 
-        const data = await response.json();
         setResumeFile({
           name: file.name,
           size: data.sizeFormatted || `${sizeInMB} MB`,
           url: data.url,
           type: data.type || 'PDF Document',
           isUploaded: true,
-          dataUrl,
         });
         setTouched((prev) => ({ ...prev, resumeFile: true }));
-      } catch (err: any) {
-        console.warn('Storage upload fallback:', err);
-        // Fallback to local memory URL if network error
-        const objectUrl = URL.createObjectURL(file);
-        setResumeFile({
-          name: file.name,
-          size: `${sizeInMB} MB`,
-          url: objectUrl,
-          type: file.name.endsWith('.pdf') ? 'PDF Document' : 'Word Document',
-          isUploaded: true,
-          dataUrl,
-        });
-        setTouched((prev) => ({ ...prev, resumeFile: true }));
+      } catch {
+        setUploadError('Unable to upload document right now. Please check your connection and try again.');
       } finally {
         setIsUploading(false);
       }
@@ -215,7 +203,7 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ job, onClose, onSubmitAp
       return;
     }
 
-    let finalResumeUrl = resumeFile?.url || '/uploads/resumes/Sample_Architectural_CV.pdf';
+    let finalResumeUrl = resumeFile?.url || '';
     let finalResumeName = resumeFile?.name || 'Resume.pdf';
     let finalResumeSize = resumeFile?.size || '1.2 MB';
     let finalResumeType = resumeFile?.type || 'PDF Document';
@@ -224,13 +212,12 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ job, onClose, onSubmitAp
     if (resumeFile?.dataUrl && (!resumeFile.url || resumeFile.url.startsWith('blob:'))) {
       try {
         setIsUploading(true);
-        const res = await fetch('/api/upload', {
+        const res = await fetch('/api/upload/resume', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             filename: resumeFile.name,
             dataUrl: resumeFile.dataUrl,
-            isResume: true,
           }),
         });
         if (res.ok) {
@@ -239,8 +226,9 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ job, onClose, onSubmitAp
           finalResumeSize = data.sizeFormatted || finalResumeSize;
           finalResumeType = data.type || finalResumeType;
         }
-      } catch (err) {
-        console.error('Final upload error:', err);
+      } catch {
+        setUploadError('Failed to finalize resume upload.');
+        return;
       } finally {
         setIsUploading(false);
       }
@@ -479,7 +467,7 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ job, onClose, onSubmitAp
                         Click to upload or drag & drop your Resume / CV
                       </p>
                       <p className="text-xs text-[#747878] label-caps">
-                        PDF, DOC, or DOCX (Up to 20MB)
+                        PDF, DOC, or DOCX (Up to 15MB)
                       </p>
                     </div>
                     {touched.resumeFile && errors.resumeFile && (
@@ -510,17 +498,9 @@ export const ApplyModal: React.FC<ApplyModalProps> = ({ job, onClose, onSubmitAp
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      {resumeFile.url && !resumeFile.url.startsWith('blob:') && (
-                        <a
-                          href={resumeFile.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="px-2.5 py-1 text-xs label-caps border border-[#747878]/30 text-[#000000] hover:border-[#000000] transition-colors"
-                          title="Preview uploaded document"
-                        >
-                          Preview
-                        </a>
-                      )}
+                      <span className="px-2 py-1 text-[10px] label-caps border border-emerald-200 bg-emerald-50 text-emerald-800 uppercase font-semibold">
+                        Uploaded
+                      </span>
                       <button
                         type="button"
                         onClick={removeResume}

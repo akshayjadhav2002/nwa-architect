@@ -4,6 +4,7 @@ import { ConfirmationModal } from '../../components/ConfirmationModal';
 
 interface AdminProjectsProps {
   projects: Project[];
+  authToken: string | null;
   onAddProject: (p: Omit<Project, 'id' | 'lastEdited' | 'editedBy'>) => void;
   onUpdateProject: (p: Project) => void;
   onDeleteProject: (id: string) => void;
@@ -12,6 +13,7 @@ interface AdminProjectsProps {
 
 export const AdminProjects: React.FC<AdminProjectsProps> = ({
   projects,
+  authToken,
   onAddProject,
   onUpdateProject,
   onDeleteProject,
@@ -124,10 +126,13 @@ export const AdminProjects: React.FC<AdminProjectsProps> = ({
     setGallery((prev) => {
       const targetUrl = prev[index];
       const updated = prev.filter((_, i) => i !== index);
-      if (targetUrl.startsWith('/uploads/') || targetUrl.includes('vercel-storage')) {
+      if ((targetUrl.startsWith('/uploads/') || targetUrl.includes('vercel-storage')) && authToken) {
         fetch('/api/storage/delete', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
           body: JSON.stringify({ url: targetUrl }),
         }).catch(() => {});
       }
@@ -149,8 +154,8 @@ export const AdminProjects: React.FC<AdminProjectsProps> = ({
     setIsUploading(true);
 
     for (const file of fileList) {
-      if (!file.type.startsWith('image/')) {
-        setUploadError('Please select valid image files (PNG, JPG, JPEG, WEBP, SVG).');
+      if (!file.type.startsWith('image/') || file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
+        setUploadError('Please select valid raster image files (PNG, JPG, JPEG, WEBP, GIF). SVG files are not supported.');
         continue;
       }
       if (file.size > 20 * 1024 * 1024) {
@@ -166,9 +171,15 @@ export const AdminProjects: React.FC<AdminProjectsProps> = ({
           const base64Data = reader.result as string;
 
           try {
+            if (!authToken) {
+              throw new Error('Authentication required. Please sign in again.');
+            }
             const res = await fetch('/api/upload', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${authToken}`,
+              },
               body: JSON.stringify({
                 filename: file.name,
                 dataUrl: base64Data,
@@ -176,13 +187,12 @@ export const AdminProjects: React.FC<AdminProjectsProps> = ({
               }),
             });
 
-            if (!res.ok) {
-              const errData = await res.json().catch(() => ({}));
-              throw new Error(errData.error || 'Server upload failed');
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.url) {
+              throw new Error(data.error || 'Server upload failed');
             }
 
-            const data = await res.json();
-            const finalUrl = data.url || base64Data;
+            const finalUrl = data.url;
             setGallery((prev) => {
               if (prev.length >= 6) return prev;
               const updated = [...prev, finalUrl];
@@ -190,13 +200,7 @@ export const AdminProjects: React.FC<AdminProjectsProps> = ({
               return updated;
             });
           } catch (serverErr: any) {
-            console.warn('Backend upload returned error, applying client preview fallback:', serverErr);
-            setGallery((prev) => {
-              if (prev.length >= 6) return prev;
-              const updated = [...prev, base64Data];
-              if (!imageUrl || prev.length === 0) setImageUrl(base64Data);
-              return updated;
-            });
+            setUploadError(serverErr?.message || `Failed to upload ${file.name}.`);
           } finally {
             resolve();
           }
@@ -628,7 +632,7 @@ export const AdminProjects: React.FC<AdminProjectsProps> = ({
                       ref={fileInputRef}
                       type="file"
                       multiple
-                      accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml,image/gif"
+                      accept="image/png,image/jpeg,image/jpg,image/webp,image/gif"
                       onChange={handleFileChange}
                       className="hidden"
                     />
@@ -668,7 +672,7 @@ export const AdminProjects: React.FC<AdminProjectsProps> = ({
                               : `Add more views to gallery (${6 - gallery.length} remaining)`}
                           </p>
                           <p className="label-caps text-[#444748] text-[11px] tracking-wider">
-                            PNG, JPG, WEBP, SVG • Multi-selection supported
+                            PNG, JPG, WEBP, GIF • Multi-selection supported
                           </p>
                         </>
                       )}
