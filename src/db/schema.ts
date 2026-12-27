@@ -1,98 +1,134 @@
-import { pgTable, text, integer, timestamp, jsonb, serial, boolean } from 'drizzle-orm/pg-core';
+import {
+  mysqlTable,
+  varchar,
+  text,
+  longtext,
+  int,
+  timestamp,
+  datetime,
+  json,
+  boolean,
+  index,
+} from 'drizzle-orm/mysql-core';
 import type { StudioProfile, TeamMember } from '../types.ts';
 
-export const users = pgTable('users', {
-  id: serial('id').primaryKey(),
-  uid: text('uid').notNull().unique(),
-  email: text('email').notNull(),
+export const users = mysqlTable('users', {
+  id: int('id', { unsigned: true }).autoincrement().primaryKey(),
+  uid: varchar('uid', { length: 191 }).notNull().unique('users_uid_unique'),
+  email: varchar('email', { length: 255 }).notNull(),
   createdAt: timestamp('created_at').defaultNow(),
 });
 
-export const adminAccounts = pgTable('admin_accounts', {
-  id: text('id').primaryKey(),
-  email: text('email').notNull().unique(),
-  name: text('name').notNull(),
-  role: text('role').notNull().default('editor'), // 'owner' | 'editor'
-  status: text('status').notNull().default('active'), // 'active' | 'disabled'
-  passwordHash: text('password_hash').notNull(),
-  passwordSalt: text('password_salt').notNull(),
+export const adminAccounts = mysqlTable('admin_accounts', {
+  id: varchar('id', { length: 191 }).primaryKey(),
+  email: varchar('email', { length: 255 }).notNull().unique('admin_accounts_email_unique'),
+  name: varchar('name', { length: 255 }).notNull(),
+  role: varchar('role', { length: 32 }).notNull().default('editor'), // 'owner' | 'editor'
+  status: varchar('status', { length: 32 }).notNull().default('active'), // 'active' | 'disabled'
+  passwordHash: varchar('password_hash', { length: 255 }).notNull(),
+  passwordSalt: varchar('password_salt', { length: 255 }).notNull(),
   mustChangePassword: boolean('must_change_password').notNull().default(false),
-  tokenVersion: integer('token_version').notNull().default(1),
-  lastLoginAt: timestamp('last_login_at'),
+  tokenVersion: int('token_version').notNull().default(1),
+  lastLoginAt: datetime('last_login_at'),
   createdAt: timestamp('created_at').defaultNow(),
-  updatedAt: timestamp('updated_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow().onUpdateNow(),
 });
 
-export const projects = pgTable('projects', {
-  id: text('id').primaryKey(),
-  title: text('title').notNull(),
-  category: text('category').notNull(),
-  location: text('location').notNull(),
-  year: integer('year').notNull(),
-  description: text('description').notNull(),
-  imageUrl: text('image_url').notNull(),
-  gallery: jsonb('gallery').$type<string[]>().default([]),
-  status: text('status').notNull().default('In Progress'),
-  isFeatured: boolean('is_featured').notNull().default(false),
-  lastEdited: text('last_edited').default('Just now'),
-  editedBy: text('edited_by').default('Admin'),
-  createdAt: timestamp('created_at').defaultNow(),
-});
+export const projects = mysqlTable(
+  'projects',
+  {
+    id: varchar('id', { length: 191 }).primaryKey(),
+    title: varchar('title', { length: 255 }).notNull(),
+    category: varchar('category', { length: 100 }).notNull(),
+    location: varchar('location', { length: 255 }).notNull(),
+    year: int('year').notNull(),
+    description: text('description').notNull(),
+    imageUrl: longtext('image_url').notNull(),
+    gallery: json('gallery').$type<string[]>(),
+    status: varchar('status', { length: 64 }).notNull().default('In Progress'),
+    isFeatured: boolean('is_featured').notNull().default(false),
+    lastEdited: varchar('last_edited', { length: 100 }).default('Just now'),
+    editedBy: varchar('edited_by', { length: 255 }).default('Admin'),
+    createdAt: timestamp('created_at').defaultNow(),
+  },
+  (table) => [
+    index('projects_category_idx').on(table.category),
+    index('projects_featured_idx').on(table.isFeatured),
+  ]
+);
 
-export const jobs = pgTable('jobs', {
-  id: text('id').primaryKey(),
-  title: text('title').notNull(),
-  department: text('department').notNull(),
-  location: text('location').notNull(),
-  status: text('status').notNull().default('Active'),
-  postedDate: text('posted_date').notNull(),
-  description: text('description').notNull(),
-  requirements: jsonb('requirements').$type<string[]>().notNull(),
-  createdAt: timestamp('created_at').defaultNow(),
-});
+export const jobs = mysqlTable(
+  'jobs',
+  {
+    id: varchar('id', { length: 191 }).primaryKey(),
+    title: varchar('title', { length: 255 }).notNull(),
+    department: varchar('department', { length: 128 }).notNull(),
+    location: varchar('location', { length: 255 }).notNull(),
+    status: varchar('status', { length: 64 }).notNull().default('Active'),
+    postedDate: varchar('posted_date', { length: 100 }).notNull(),
+    description: text('description').notNull(),
+    requirements: json('requirements').$type<string[]>().notNull(),
+    createdAt: timestamp('created_at').defaultNow(),
+  },
+  (table) => [index('jobs_status_idx').on(table.status)]
+);
 
-export const applications = pgTable('applications', {
-  id: text('id').primaryKey(),
-  candidateName: text('candidate_name').notNull(),
-  position: text('position').notNull(),
-  appliedDate: text('applied_date').notNull(),
-  status: text('status').notNull().default('New'),
-  email: text('email').notNull(),
-  phone: text('phone').default(''),
-  portfolioUrl: text('portfolio_url').default(''),
-  avatarUrl: text('avatar_url'),
-  experienceSummary: jsonb('experience_summary').$type<Array<{
-    role: string;
-    company: string;
-    period: string;
-    description?: string;
-  }>>(),
-  attachments: jsonb('attachments').$type<Array<{
-    name: string;
-    url: string;
-    type: string;
-  }>>(),
-  notes: text('notes').default(''),
-  createdAt: timestamp('created_at').defaultNow(),
-});
+export const applications = mysqlTable(
+  'applications',
+  {
+    id: varchar('id', { length: 191 }).primaryKey(),
+    candidateName: varchar('candidate_name', { length: 255 }).notNull(),
+    position: varchar('position', { length: 255 }).notNull(),
+    appliedDate: varchar('applied_date', { length: 100 }).notNull(),
+    status: varchar('status', { length: 64 }).notNull().default('New'),
+    email: varchar('email', { length: 255 }).notNull(),
+    phone: varchar('phone', { length: 64 }).default(''),
+    portfolioUrl: varchar('portfolio_url', { length: 512 }).default(''),
+    avatarUrl: varchar('avatar_url', { length: 1024 }),
+    experienceSummary: json('experience_summary').$type<
+      Array<{
+        role: string;
+        company: string;
+        period: string;
+        description?: string;
+      }>
+    >(),
+    attachments: json('attachments').$type<
+      Array<{
+        name: string;
+        url: string;
+        type: string;
+      }>
+    >(),
+    notes: text('notes'),
+    createdAt: timestamp('created_at').defaultNow(),
+  },
+  (table) => [index('applications_status_idx').on(table.status)]
+);
 
-export const contactInquiries = pgTable('contact_inquiries', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  email: text('email').notNull(),
-  phone: text('phone').default(''),
-  projectType: text('project_type').notNull(),
-  message: text('message').notNull(),
-  status: text('status').notNull().default('New'),
-  createdAt: timestamp('created_at').defaultNow(),
-});
+export const contactInquiries = mysqlTable(
+  'contact_inquiries',
+  {
+    id: varchar('id', { length: 191 }).primaryKey(),
+    name: varchar('name', { length: 255 }).notNull(),
+    email: varchar('email', { length: 255 }).notNull(),
+    phone: varchar('phone', { length: 64 }).default(''),
+    projectType: varchar('project_type', { length: 128 }).notNull(),
+    message: text('message').notNull(),
+    status: varchar('status', { length: 64 }).notNull().default('New'),
+    createdAt: timestamp('created_at').defaultNow(),
+  },
+  (table) => [index('contact_inquiries_status_idx').on(table.status)]
+);
 
-export const studioSettings = pgTable('studio_settings', {
-  id: text('id').primaryKey().default('default'),
-  profile: jsonb('profile').$type<StudioProfile>().notNull(),
-  team: jsonb('team').$type<TeamMember[]>().notNull(),
-  security: jsonb('security').$type<{
-    twoFactorEnabled: boolean;
-  }>().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow(),
+export const studioSettings = mysqlTable('studio_settings', {
+  id: varchar('id', { length: 64 }).primaryKey().default('default'),
+  profile: json('profile').$type<StudioProfile>().notNull(),
+  team: json('team').$type<TeamMember[]>().notNull(),
+  security: json('security')
+    .$type<{
+      twoFactorEnabled: boolean;
+    }>()
+    .notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().onUpdateNow(),
 });

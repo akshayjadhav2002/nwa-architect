@@ -6,8 +6,8 @@
 
 - **Frontend**: React 18 with TypeScript, Tailwind CSS, Lucide Icons, and Google Material Symbols.
 - **Backend**: Node.js Express server with TypeScript (`server.ts`).
-- **Database**: Cloud SQL PostgreSQL (`asia-southeast1`) managed via Drizzle ORM.
-- **Authentication**: Individual email + salted `scrypt` hashed passwords stored in Cloud SQL PostgreSQL (`admin_accounts`), HMAC-SHA256 bearer session tokens held strictly in memory, and Owner/Editor role-based access control.
+- **Database**: Managed MySQL database (`mysql2`) managed via Drizzle ORM (`drizzle-orm/mysql2`), reading `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD` (no SSL options — TLS managed by platform).
+- **Authentication**: Individual email + salted `scrypt` hashed passwords stored in MySQL (`admin_accounts`), HMAC-SHA256 bearer session tokens held strictly in memory, and Owner/Editor role-based access control.
 - **Build System**: Vite (client-side bundling) + esbuild (server-side CommonJS bundle compilation).
 
 ---
@@ -36,11 +36,11 @@
 │                /api/inquiries, /api/settings, /api/auth     │
 │  - Seed Initializer: seedDatabaseIfEmpty()                  │
 └──────────────────────────────┬──────────────────────────────┘
-                               │ Drizzle ORM / pg.Pool
+                               │ Drizzle ORM / mysql2 Pool
                                ▼
 ┌─────────────────────────────────────────────────────────────┐
-│              Cloud SQL PostgreSQL Database                  │
-│                    (asia-southeast1)                        │
+│                   Managed MySQL Database                    │
+│        (DB_HOST / DB_PORT / DB_NAME / DB_USER / DB_PASS)    │
 │  - projects            - jobs                               │
 │  - applications        - contact_inquiries                  │
 │  - studio_settings     - admin_accounts                     │
@@ -52,7 +52,7 @@
 
 ## 3. Database Schema Specification
 
-Database schema is defined using Drizzle ORM in `src/db/schema.ts` targeting PostgreSQL:
+Database schema is defined using Drizzle ORM in `src/db/schema.ts` targeting MySQL (`drizzle-orm/mysql-core`), mirrored in `mysql_schema.sql`, and automatically created on startup via `ensureDatabaseSchema()` in `src/db/seed.ts`. Empty tables are selectively seeded (`projects`, `jobs`, and `studio_settings` only; `applications`, `contact_inquiries`, and `admin_accounts` start empty).
 
 ### 3.1. `projects`
 Stores architectural works exhibited on the portfolio and managed via Admin.
@@ -421,6 +421,14 @@ All API endpoints return JSON and are hosted under the `/api` prefix on port 300
   - Locked private candidate resumes behind Owner-only `/api/resumes/view/:filename` and `/api/resumes/download/:filename` endpoints fetched into temporary Blob URLs in `AdminApplications.tsx`, blocked direct `/uploads/resumes/*` access, restricted project uploads to authenticated raster images (no SVG), and updated `ApplyModal.tsx` to use public `/api/upload/resume`.
   - Upgraded `AdminSettings.tsx` with PostgreSQL-backed **Approved Emails & Roles** management (for Owners) and self-service **Change My Password** (for Owners and Editors).
   - Updated `SideNavBar.tsx`, `AdminDashboard.tsx`, and `App.tsx` to hold bearer tokens strictly in memory and enforce Owner/Editor view gating.
+
+- **Managed MySQL Migration (`mysql2` + Drizzle MySQL Dialect)**:
+  - Replaced `pg` / `@types/pg` with `mysql2` in `package.json`.
+  - Updated `src/db/index.ts` and `src/db/drizzle.config.ts` to use Drizzle's MySQL dialect reading `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD` with no custom SSL options (platform manages database TLS).
+  - Rewrote `src/db/schema.ts` using `drizzle-orm/mysql-core` (`VARCHAR` primary/unique keys, `TINYINT(1)` booleans, `LONGTEXT` hero image URLs, `JSON` arrays/objects, `utf8mb4` collation) aligned with `mysql_schema.sql`.
+  - Updated `src/db/seed.ts` to automatically execute idempotent `CREATE TABLE IF NOT EXISTS` statements for all 7 tables on startup and selectively seed only `projects`, `jobs`, and `studio_settings` when empty (keeping `applications`, `contact_inquiries`, and `admin_accounts` clean on first boot).
+  - Converted all 7 repository modules (`adminAccounts.ts`, `projects.ts`, `jobs.ts`, `applications.ts`, `inquiries.ts`, `settings.ts`, `users.ts`) from PostgreSQL `.returning()` / `.onConflict*()` to MySQL-compatible write-then-select, `affectedRows`, and `onDuplicateKeyUpdate` queries.
+  - Updated `.env.example` with `DB_*` variable placeholders (no secrets).
 
 Whenever a new feature is implemented, a data model is altered, or a UI component is modified:
 1. Update this `TECHNICAL_DOCUMENTATION.md` file reflecting the updated schema, routes, or component behavior.

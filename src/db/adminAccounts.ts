@@ -11,6 +11,13 @@ import {
 
 export type AdminAccountRow = typeof adminAccounts.$inferSelect;
 
+function toIsoString(val: Date | string | null | undefined): string | null {
+  if (!val) return null;
+  if (val instanceof Date) return val.toISOString();
+  const parsed = new Date(val);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
 export function toPublicAdminAccount(row: AdminAccountRow): AdminAccount {
   return {
     id: row.id,
@@ -19,9 +26,9 @@ export function toPublicAdminAccount(row: AdminAccountRow): AdminAccount {
     role: row.role === 'owner' ? 'owner' : 'editor',
     status: row.status === 'disabled' ? 'disabled' : 'active',
     mustChangePassword: Boolean(row.mustChangePassword),
-    lastLoginAt: row.lastLoginAt ? row.lastLoginAt.toISOString() : null,
-    createdAt: row.createdAt ? row.createdAt.toISOString() : null,
-    updatedAt: row.updatedAt ? row.updatedAt.toISOString() : null,
+    lastLoginAt: toIsoString(row.lastLoginAt),
+    createdAt: toIsoString(row.createdAt),
+    updatedAt: toIsoString(row.updatedAt),
     inEnvAllowlist: isEmailInEnvAllowlist(row.email),
   };
 }
@@ -75,22 +82,23 @@ export async function createAdminAccount(input: {
   const { hash, salt } = hashPassword(input.password);
   const id = `adm-${crypto.randomUUID()}`;
 
-  const [created] = await db
-    .insert(adminAccounts)
-    .values({
-      id,
-      email: normalized,
-      name: input.name.trim(),
-      role: input.role,
-      status: input.status || 'active',
-      passwordHash: hash,
-      passwordSalt: salt,
-      mustChangePassword: Boolean(input.mustChangePassword),
-      tokenVersion: 1,
-      updatedAt: new Date(),
-    })
-    .returning();
+  await db.insert(adminAccounts).values({
+    id,
+    email: normalized,
+    name: input.name.trim(),
+    role: input.role,
+    status: input.status || 'active',
+    passwordHash: hash,
+    passwordSalt: salt,
+    mustChangePassword: Boolean(input.mustChangePassword),
+    tokenVersion: 1,
+    updatedAt: new Date(),
+  });
 
+  const created = await getAdminAccountById(id);
+  if (!created) {
+    throw new Error('Failed to retrieve newly created admin account.');
+  }
   return created;
 }
 
@@ -110,7 +118,7 @@ export async function updateAdminAccountMeta(
   const shouldBumpTokenVersion =
     nextRole !== existing.role || nextStatus !== existing.status;
 
-  const [updated] = await db
+  await db
     .update(adminAccounts)
     .set({
       name: updates.name !== undefined ? updates.name.trim() : existing.name,
@@ -119,10 +127,9 @@ export async function updateAdminAccountMeta(
       tokenVersion: shouldBumpTokenVersion ? existing.tokenVersion + 1 : existing.tokenVersion,
       updatedAt: new Date(),
     })
-    .where(eq(adminAccounts.id, id))
-    .returning();
+    .where(eq(adminAccounts.id, id));
 
-  return updated || null;
+  return getAdminAccountById(id);
 }
 
 export async function updateAdminPassword(
@@ -134,7 +141,7 @@ export async function updateAdminPassword(
   if (!existing) return null;
 
   const { hash, salt } = hashPassword(newPassword);
-  const [updated] = await db
+  await db
     .update(adminAccounts)
     .set({
       passwordHash: hash,
@@ -143,10 +150,9 @@ export async function updateAdminPassword(
       tokenVersion: existing.tokenVersion + 1,
       updatedAt: new Date(),
     })
-    .where(eq(adminAccounts.id, id))
-    .returning();
+    .where(eq(adminAccounts.id, id));
 
-  return updated || null;
+  return getAdminAccountById(id);
 }
 
 export async function revokeAdminSessions(id: string): Promise<boolean> {
@@ -172,9 +178,6 @@ export async function recordAdminLogin(id: string): Promise<void> {
 }
 
 export async function deleteAdminAccount(id: string): Promise<boolean> {
-  const deleted = await db
-    .delete(adminAccounts)
-    .where(eq(adminAccounts.id, id))
-    .returning();
-  return deleted.length > 0;
+  const [result] = await db.delete(adminAccounts).where(eq(adminAccounts.id, id));
+  return (result?.affectedRows ?? 0) > 0;
 }
