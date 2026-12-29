@@ -430,6 +430,9 @@ All API endpoints return JSON and are hosted under the `/api` prefix on port 300
   - Converted all 7 repository modules (`adminAccounts.ts`, `projects.ts`, `jobs.ts`, `applications.ts`, `inquiries.ts`, `settings.ts`, `users.ts`) from PostgreSQL `.returning()` / `.onConflict*()` to MySQL-compatible write-then-select, `affectedRows`, and `onDuplicateKeyUpdate` queries.
   - Updated `.env.example` with `DB_*` variable placeholders (no secrets).
 
+- **Footer Clickable Studio Address**:
+  - Added the studio's Pune HQ address beneath the NWA Architects logo and name in `Footer.tsx`, linking to Google Maps (`18.515333,73.830528`) in a new tab with matching hover styling.
+
 Whenever a new feature is implemented, a data model is altered, or a UI component is modified:
 1. Update this `TECHNICAL_DOCUMENTATION.md` file reflecting the updated schema, routes, or component behavior.
 2. Ensure database schema updates are reflected in `src/db/schema.ts` and repository helpers.
